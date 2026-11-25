@@ -1206,6 +1206,22 @@ describe("「::」を含む引用名（Name と QualifiedName、8.2.2.3。引用
   });
 });
 
+describe("流れの端の、型の定義のポート（FlowEnd の特徴の連鎖、8.2.2.16。#345）", () => {
+  it("使用の型の定義に書いたポートへの流れは、問題にしない", () => {
+    // Arrange（x.pq の pq は、x の型 AB から引き継いだポート）
+    const text = "package P { part def AB { port pq; } part x : AB; part z : AB; flow x.pq to z.pq; }";
+    // Act・Assert
+    expect(problems(text)).toEqual([]);
+  });
+
+  it("要素にも型の定義にも無い名前は、問題にする", () => {
+    // Arrange
+    const text = "package P { part def AB { port pq; } part x : AB; part z : AB; flow x.nope to z.pq; }";
+    // Act・Assert
+    expect(problems(text)).toEqual(["ポート「nope」が x にありません"]);
+  });
+});
+
 describe("本体の結果の式（ResultExpressionMember、8.2.2.19。ConditionalExpression、KerML 8.2.5.8）", () => {
   it("if で始まる結果の式（ConditionalExpression）は、if のアクションではなく式として読む（#340）", () => {
     // Arrange（条件の後に ? があれば式。無ければ if のアクション（IfNode、8.2.2.17））

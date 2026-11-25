@@ -1185,6 +1185,18 @@ describe("KerML の宣言（KerML 8.2.3〜8.2.5。KerML は 0.3.0 以降）", ()
   });
 });
 
+describe("本体の結果の式（ResultExpressionMember、8.2.2.19。ConditionalExpression、KerML 8.2.5.8）", () => {
+  it("if で始まる結果の式（ConditionalExpression）は、if のアクションではなく式として読む（#340）", () => {
+    // Arrange（条件の後に ? があれば式。無ければ if のアクション（IfNode、8.2.2.17））
+    const expression = "package P { calc def Abs { in a : Real; if a > 0 ? a else -a } }";
+    const action = "package P { action def A { if x > 0 { action b; } else { action c; } } }";
+    // Act・Assert
+    expect(parse(expression).errors).toEqual([]);
+    expect(parse(action).errors).toEqual([]);
+    expect(parse(action).entries.map((e) => e.name)).toEqual(expect.arrayContaining(["b", "c"]));
+  });
+});
+
 describe("関係の本体の注釈（RelationshipBody 8.2.2.2、Dependency 8.2.2.3・AliasMember 8.2.2.5）", () => {
   it("dependency A to B { doc /* … */ }・alias C for A { doc /* … */ } の説明を、外側の package の説明にしない", () => {
     // Arrange

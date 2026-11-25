@@ -124,6 +124,7 @@ package ModelithRequirements {
         }
         requirement def <'F-EDIT-5'> ProblemsReq {
             doc /* 構文エラー・型や参照の見つからない箇所を、行番号付きで一覧にし、クリックでその行へ移る。
+                   計算の本体に書いた、if で始まる条件の式（calc def Abs { in a; if a > 0 ? a else -a }）は、if のアクションと取り違えて構文エラーにしない。
                    見つからない相手は、型（part x : Nope;）のほか、定義の特殊化（part def P :> Nope;）・別名の指す先（alias T for Nope;）・import の相手（import Nowhere::*;）も示す。
                    標準ライブラリの名前（ライブラリのパッケージで修飾した名前と、そこから名前を挙げて import した名前を含む）は示さず、フォルダを開いているときはほかのファイルの名前も解決する（F-FILE-15）。
                    ライブラリのパッケージを「::*」でまとめて import しただけの名前は、型・定義の特殊化・別名のどれも同じ基準で確かめる：

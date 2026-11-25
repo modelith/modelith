@@ -1185,6 +1185,27 @@ describe("KerML の宣言（KerML 8.2.3〜8.2.5。KerML は 0.3.0 以降）", ()
   });
 });
 
+describe("「::」を含む引用名（Name と QualifiedName、8.2.2.3。引用名の中の「::」は区切りではない。#324）", () => {
+  it("型・特殊化・関係の相手として、1 つの名前で解決する", () => {
+    // Arrange
+    const text =
+      "package P { requirement def 'r::1'; part def 'has::colons'; part y : 'has::colons'; part def Z :> 'has::colons'; satisfy 'r::1' by y; }\n" +
+      "package Q { part v : P::'has::colons'; }";
+    // Act
+    const m = build(parse(text));
+    // Assert
+    expect(m.problems).toEqual([]);
+    expect(m.edges.filter((e) => e.kind === "defined").map((e) => e.to)).toEqual(["has::colons", "has::colons"]);
+  });
+
+  it("見つからないときは、名前を 1 つのものとして知らせる", () => {
+    // Arrange・Act
+    const m = build(parse("package P { part y : 'no::such'; }"));
+    // Assert
+    expect(m.problems.map((p) => p.msg)).toEqual(["型「no::such」が見つかりません（y）"]);
+  });
+});
+
 describe("本体の結果の式（ResultExpressionMember、8.2.2.19。ConditionalExpression、KerML 8.2.5.8）", () => {
   it("if で始まる結果の式（ConditionalExpression）は、if のアクションではなく式として読む（#340）", () => {
     // Arrange（条件の後に ? があれば式。無ければ if のアクション（IfNode、8.2.2.17））

@@ -35,9 +35,10 @@ import { S } from "./app/state";
 import { DEFS } from "./render/svg";
 import { attachCore, coreHooks, onAnalyzed, relayout, settled, toast } from "./app/sync";
 import { installUnexpectedErrorHandlers } from "./app/unexpected";
-import { initUsage, usage } from "./app/usage";
+import { countWasmLoadFailure, initUsage, usage } from "./app/usage";
 import { CC } from "./app/views";
 import { superviseCore } from "./core";
+import type { AnalyzedListener } from "./core/client";
 import CoreWorker from "./core/worker?worker";
 import CORE_WASM from "./core/wasm/modelith_core_bg.wasm?url";
 
@@ -236,13 +237,30 @@ const countedHooks: typeof coreHooks = {
     coreHooks.onDown(...args);
   },
 };
+/**
+ * 解析結果を画面に反映し、解析の時間（テキストの大きさの区分ごと）と、チェックの結果の問題の数を、利用状況に数える（ADR-0026）。
+ *
+ * @param version 解析したテキストの版
+ * @param P 解析結果
+ * @param M 解析結果から組み立てたモデル
+ * @param findings チェックルールの結果
+ * @param ms テキストを送ってから結果が届くまでの時間（ミリ秒）
+ * @example
+ * countedAnalyzed(3, P, M, [], 40) // → 画面を描き直し、「10 KB 未満・100 ミリ秒未満」とチェックの回数が 1 増える
+ */
+const countedAnalyzed: AnalyzedListener = (version, P, M, findings, ms) => {
+  onAnalyzed(version, P, M, findings, ms);
+  usage().parseTime(S.text.length, ms);
+  usage().check(M.problems.length + findings.length);
+};
 const loaded = watchLoading(loadingView(document.querySelector<HTMLElement>("#loading")));
 try {
-  const [core] = await Promise.all([superviseCore(() => new CoreWorker(), new URL(CORE_WASM, location.href).href, onAnalyzed, countedHooks), document.fonts.ready]);
+  const [core] = await Promise.all([superviseCore(() => new CoreWorker(), new URL(CORE_WASM, location.href).href, countedAnalyzed, countedHooks), document.fonts.ready]);
   loaded();
   attachCore(core);
 } catch (e) {
   loaded();
+  countWasmLoadFailure();
   showStartupBox(startupErrorHtml(e));
   // 続きの組み立てはしない（解析できないまま画面を組み立てると、壊れた状態で操作できてしまう）
   await new Promise<never>(() => {});

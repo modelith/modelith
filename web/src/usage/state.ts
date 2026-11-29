@@ -105,6 +105,31 @@ export function bump(counts: DayCounts, counter: Counter): void {
   if (typeof value === "number") target[item] = value + 1;
 }
 
+/** 契約にある、自動の図と作成した図の種類。 */
+const AUTO_VIEWS: readonly (keyof AutoViews)[] = ["trace", "structure", "control", "ibd", "behavior", "seq", "afv", "stm", "all"];
+const CREATED_VIEWS: readonly (keyof CreatedViews)[] = ["general", "interconnection", "actionFlow", "stateTransition", "sequence"];
+
+/**
+ * 図のタブを開いた・切り替えたときに足す先を決める。作成した図は描き方の種類で、自動の図は図の ID で数える（view の名前は使わない）。
+ *
+ * @param view 自動の図の ID（`trace`・`ibd` など）
+ * @param createdKind 作成した図（テキストの view）なら、その描き方の種類。自動の図なら null
+ * @returns 足す先。契約に無い自動の図なら null（作成した図の知らない種類は `createdViews.other`）
+ * @example
+ * viewCounter("ibd", null)               // → "autoViews.ibd"
+ * viewCounter("ibd", "interconnection")  // → "createdViews.interconnection"
+ * viewCounter("all", "custom")           // → "createdViews.other"
+ * viewCounter("unknown", null)           // → null
+ */
+export function viewCounter(view: string, createdKind: string | null): Counter | null {
+  if (createdKind !== null) {
+    const kind = CREATED_VIEWS.find((k) => k === createdKind) ?? "other";
+    return `createdViews.${kind}`;
+  }
+  const auto = AUTO_VIEWS.find((k) => k === view);
+  return auto ? `autoViews.${auto}` : null;
+}
+
 /**
  * チェックの実行を 1 回足し、見つかった問題の数の区分にも足す。
  *

@@ -17,6 +17,7 @@ import { commitLayout, toast } from "./sync";
 import { CC, curLayout, curView, edgeById, nodeByKey, viewContent, visibleNodes } from "./views";
 import type { Pos, Side } from "../render/layout";
 import { t } from "../l10n";
+import { usage } from "./usage";
 
 /**
  * 図の枠の要素（#wrap）を返す。
@@ -398,8 +399,13 @@ function onPointerUp(ev: PointerEvent): void {
   }
   if (d.moved) {
     if (d.type === "node" || d.type === "pin" || d.type === "bend" || d.type === "endh") commitLayout();
+    // 見た目の操作を、利用状況に数える（ADR-0026）
+    if (d.type === "node" || d.type === "pin") usage().count("layout.move");
     // 線の形を変えたら、インスペクタに「線の形を元に戻す」を出す
-    if (d.type === "bend" || d.type === "endh") renderInspector();
+    if (d.type === "bend" || d.type === "endh") {
+      usage().count("layout.adjustEdge");
+      renderInspector();
+    }
     return;
   }
   // 線の形のつまみは、動かさずに離しても選んだ線のまま。曲がり角のつまみを続けて 2 回押したら、その曲がり角を消す（F-VIEW-16）
@@ -409,6 +415,7 @@ function onPointerUp(ev: PointerEvent): void {
       lastBendTap = null;
       removeBend(curLayout(), d.id, d.i);
       commitLayout();
+      usage().count("layout.adjustEdge");
       renderInspector();
     } else lastBendTap = { id: d.id, i: d.i, at: now };
     return;

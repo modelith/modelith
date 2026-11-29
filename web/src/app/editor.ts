@@ -13,6 +13,7 @@ import { isNarrow } from "./panels";
 import { gapScreen } from "./trace-gap";
 import { CC, curView, viewContent } from "./views";
 import { t } from "../l10n";
+import { usage } from "./usage";
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -85,6 +86,7 @@ export function initEditor(): void {
       reparse(true);
       notifyTextChange();
       scheduleRecord();
+      usage().step("textWritten");
     }, 280);
   });
   ed.addEventListener("scroll", syncScroll);

@@ -1,7 +1,7 @@
 // 利用状況の送信の段取り（F-TEL-1）の単体テスト。保存領域・送信・時計は偽物を渡す。
 import { describe, expect, it } from "vitest";
 import type { UsageReport } from "../plugins/generated/protocol";
-import { LEVEL_KEY, NOTICE_KEY, STATE_KEY, UsageReporter, levelOf } from "./reporter";
+import { LEVEL_KEY, MAX_ERROR_REPORTS, NOTICE_KEY, STATE_KEY, UsageReporter, levelOf } from "./reporter";
 
 function setup(opts: { notice?: boolean; level?: string } = {}) {
   const kv = new Map<string, string>();
@@ -96,6 +96,29 @@ describe("UsageReporter", () => {
     expect(s.sent[0]).toMatchObject({ kind: "error", level: "errorsOnly", errorKind: "unhandledRejection", errorName: "typeError" });
     expect(s.kv.has(STATE_KEY)).toBe(false);
     expect(s.reporter.preview()).toBeNull();
+  });
+
+  it("エラーの報告は、ページを開いている間は上限の数まで送り、超えた分は送らない（境界）", () => {
+    // Arrange
+    const s = setup({ level: "errorsOnly" });
+    // Act
+    for (let i = 0; i < MAX_ERROR_REPORTS; i += 1) s.reporter.error(new Error("x"), "uncaughtError");
+    const atLimit = s.sent.length;
+    s.reporter.error(new Error("x"), "uncaughtError");
+    // Assert
+    expect(atLimit).toBe(MAX_ERROR_REPORTS);
+    expect(s.sent).toHaveLength(MAX_ERROR_REPORTS);
+  });
+
+  it("送らなかったエラー（「送らない」のとき）は、上限の数に入れない", () => {
+    // Arrange
+    const s = setup({ level: "off" });
+    for (let i = 0; i < MAX_ERROR_REPORTS; i += 1) s.reporter.error(new Error("x"), "uncaughtError");
+    // Act
+    s.reporter.setLevel("errorsOnly");
+    s.reporter.error(new Error("x"), "uncaughtError");
+    // Assert
+    expect(s.sent).toHaveLength(1);
   });
 
   it("「送らない」は、何も送らない", () => {

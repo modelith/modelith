@@ -28,7 +28,8 @@ export const CORE_STOPPED = t("core-stopped");
 export const CORE_REPLY_TIMEOUT_MS = 10_000;
 
 /** 解析結果を受け取ったときの処理。findings はチェックルールの結果（プラグインが無ければ空）。 */
-export type AnalyzedListener = (version: number, P: ParseResult, M: Model, findings: RuleFinding[]) => void;
+/** 解析結果を受け取る処理。ms は、テキストを送ってから結果が届くまでの時間（ミリ秒。利用状況の解析の時間に使う。ADR-0026）。 */
+export type AnalyzedListener = (version: number, P: ParseResult, M: Model, findings: RuleFinding[], ms: number) => void;
 
 /** コアの受け口の設定。 */
 export interface CoreClientOptions {
@@ -36,6 +37,8 @@ export interface CoreClientOptions {
   timeoutMs?: number;
   /** コアが止まった（期限切れ・Worker のエラー・wasm の例外）ときに呼ぶ。待っていた依頼はすべて失敗にした後で呼ぶ */
   onDown?: (reason: string) => void;
+  /** 今の時刻（ミリ秒。既定は performance.now()。解析にかかった時間を測る） */
+  now?: () => number;
 }
 
 /** コアへの依頼（起動の `init` を除く）。 */
@@ -52,6 +55,9 @@ export class CoreClient {
   private sent: string | null = null;
   /** 送ったが、まだ解析の返事が来ていない版のテキスト。 */
   private readonly texts = new Map<number, string>();
+  /** 送ったテキストの版ごとの、送った時刻（解析にかかった時間を測る）。 */
+  private readonly sentAt = new Map<number, number>();
+  private readonly now: () => number;
   private nextId = 1;
   private readonly waiting = new Map<number, (r: EditResult | Refused) => void>();
   /** 設定ファイル（modelith.json）とプラグインの依頼のうち、返事を待っているもの（返事の JSON を受け取る）。 */
@@ -80,7 +86,7 @@ export class CoreClient {
    *
    * @param port コアとの通り道（Worker、またはテストでは同じスレッドの関数）
    * @param onAnalyzed 今の版の解析結果を受け取ったときに呼ぶ処理
-   * @param options 返事の期限と、コアが止まったときの処理
+   * @param options 返事の期限・コアが止まったときの処理・時計
    */
   constructor(
     port: CorePort,
@@ -89,6 +95,7 @@ export class CoreClient {
   ) {
     this.timeoutMs = options.timeoutMs ?? CORE_REPLY_TIMEOUT_MS;
     this.onDown = options.onDown ?? (() => {});
+    this.now = options.now ?? (() => performance.now());
     this.connect(port);
   }
 
@@ -257,6 +264,7 @@ export class CoreClient {
     this.sent = text;
     this.sentPath = this.focusPath;
     this.texts.set(this.version, text);
+    this.sentAt.set(this.version, this.now());
     if (this.port) this.post({ type: "didChange", version: this.version, text, path: this.focusPath }, `v${this.version}`, () => {});
     return this.version;
   }
@@ -553,11 +561,13 @@ export class CoreClient {
     if (res.type === "analyzed") {
       this.settle(`v${res.version}`);
       const text = this.texts.get(res.version);
+      const ms = this.now() - (this.sentAt.get(res.version) ?? this.now());
       for (const v of this.texts.keys()) if (v <= res.version) this.texts.delete(v);
+      for (const v of this.sentAt.keys()) if (v <= res.version) this.sentAt.delete(v);
       // 古い版の結果は捨てて、次の結果を待つ
       if (res.version !== this.version || text === undefined) return;
       const { P, M, findings } = fromAnalysis(res.json, text);
-      this.onAnalyzed(res.version, P, M, findings);
+      this.onAnalyzed(res.version, P, M, findings, ms);
       return;
     }
     this.settle(`r${res.id}`);
@@ -790,7 +800,7 @@ export function initWorker(worker: Worker, wasmUrl: string): Promise<CorePort> {
  * @param worker コアを動かす Worker（worker.ts を読み込んだもの）
  * @param wasmUrl コアの wasm の URL
  * @param onAnalyzed 今の版の解析結果を受け取ったときに呼ぶ処理
- * @param options 返事の期限と、コアが止まったときの処理
+ * @param options 返事の期限・コアが止まったときの処理・時計
  * @returns Worker が `ready` を返したら、受け口（CoreClient）で解決する Promise。
  *   wasm を読み込めない（`failed`）・Worker を起動できないときは Error で拒否する（起動の失敗として画面に出す）
  * @example

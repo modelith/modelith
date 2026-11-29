@@ -15,6 +15,8 @@ export const LEVEL_KEY = "modelith-usage-level";
 export const NOTICE_KEY = "modelith-usage-notice";
 /** まだ送っていない集計を残すキー。 */
 export const STATE_KEY = "modelith-usage-state";
+/** ページを開いている間に送るエラーの報告の数の上限（同じエラーが続けて起きても、受け口へ送り続けない）。 */
+export const MAX_ERROR_REPORTS = 10;
 
 /** ブラウザの保存領域のうち、使うものだけ。 */
 export interface UsageStore {
@@ -56,6 +58,8 @@ export function levelOf(raw: string | null): UsageLevel {
 /** 利用状況の送信の段取り。 */
 export class UsageReporter {
   private state: UsageState | null = null;
+  /** ページを開いてから送ったエラーの報告の数。 */
+  private errorsSent = 0;
 
   /**
    * 送信の段取りを作る（作っただけでは何も読まず、何も送らない）。
@@ -172,6 +176,7 @@ export class UsageReporter {
 
   /**
    * エラーをすぐに報告する（「すべて送る」と「エラーだけ」のとき。最初の知らせを見せる前は送らない）。
+   * ページを開いている間に送るのは MAX_ERROR_REPORTS 件まで。超えた分は送らない。
    *
    * @param error 受け取った例外
    * @param kind エラーの種類
@@ -180,7 +185,8 @@ export class UsageReporter {
    */
   error(error: unknown, kind: ErrorKind): void {
     const level = this.level();
-    if (level === "off" || this.noticeNeeded()) return;
+    if (level === "off" || this.noticeNeeded() || this.errorsSent >= MAX_ERROR_REPORTS) return;
+    this.errorsSent += 1;
     this.deps.send(errorReport(error, kind, level, this.deps.base, this.deps.sender));
   }
 

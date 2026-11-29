@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "modelith-cli"
-version = "0.3.0-alpha.3"
+version = "0.3.0-alpha.4"
 dependencies = [
  "modelith-core",
  "modelith-messages",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "modelith-core"
-version = "0.3.0-alpha.3"
+version = "0.3.0-alpha.4"
 dependencies = [
  "expect-test",
  "modelith-plugin-protocol",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "modelith-messages"
-version = "0.3.0-alpha.3"
+version = "0.3.0-alpha.4"
 dependencies = [
  "fluent-bundle",
  "modelith-core",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "modelith-raster"
-version = "0.3.0-alpha.3"
+version = "0.3.0-alpha.4"
 dependencies = [
  "resvg",
  "roxmltree",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "modelith-wasm"
-version = "0.3.0-alpha.3"
+version = "0.3.0-alpha.4"
 dependencies = [
  "modelith-core",
  "modelith-messages",

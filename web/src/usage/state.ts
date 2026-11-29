@@ -5,13 +5,17 @@
 import type {
   AutoViews, Checks, CreatedViews, DailyReport, Edits, Exports, Layout, OnboardingStep, ParseDurationClass, Saves, SizeClass,
 } from "../plugins/generated/protocol";
+import { PLUGIN_ID_PATTERN } from "../plugins/generated/protocol";
 import { dayOf, parseDurationClass, quarterOf, sizeClass, weekOf } from "./classes";
 
 /** 1 日分の回数（日に 1 回のまとめのうち、足し込む部分）。 */
 export type DayCounts = Pick<
   DailyReport,
-  "autoViews" | "createdViews" | "edits" | "layout" | "saves" | "exports" | "checks" | "pluginUses" | "aiRewrites" | "parseTimes" | "wasmLoadFailures" | "workerRestarts"
+  "autoViews" | "createdViews" | "edits" | "layout" | "saves" | "exports" | "checks" | "pluginUses" | "pluginUsesById" | "aiRewrites" | "parseTimes" | "wasmLoadFailures" | "workerRestarts"
 >;
+
+/** 1 日に残す、プラグインの ID の数の上限（契約の上限と同じ）。 */
+export const MAX_PLUGIN_IDS = 20;
 
 /** 回数を 1 つ足す先（まとまり.項目、またはまとまりを持たない項目）。 */
 export type Counter =
@@ -48,6 +52,7 @@ export interface UsageState {
  * @example
  * emptyCounts().edits.rename // → 0
  * emptyCounts().parseTimes   // → []
+ * emptyCounts().pluginUsesById // → []
  */
 export function emptyCounts(): DayCounts {
   return {
@@ -63,6 +68,7 @@ export function emptyCounts(): DayCounts {
     exports: { svg: 0, png: 0, jpeg: 0, drawio: 0, clipboard: 0 },
     checks: { runs: 0, noProblems: 0, problems1To9: 0, problems10To99: 0, problems100OrMore: 0 },
     pluginUses: 0,
+    pluginUsesById: [],
     aiRewrites: 0,
     parseTimes: [],
     wasmLoadFailures: 0,
@@ -166,6 +172,27 @@ export function addParseTime(counts: DayCounts, size: number, ms: number): void 
   if (found) found.count += 1;
   else counts.parseTimes.push({ fileSize, duration, count: 1 });
 }
+
+/**
+ * 登録簿の索引に載っているプラグインの ID を使った回数を 1 つ足す（同じ ID があれば足し、無ければ足す）。
+ * 1 日に残す ID は MAX_PLUGIN_IDS まで。超えた新しい ID は残さない（合計の回数は別に数える）。形の正しくない ID も残さない。
+ *
+ * @param counts 1 日分の集計
+ * @param id プラグインの ID（索引に載っていると確かめたもの）
+ * @example
+ * addPluginUse(counts, "jp.example.lint") // → pluginUsesById に { id: "jp.example.lint", count: 1 } が入る
+ * addPluginUse(counts, "jp.example.lint") // → 同じ ID の count が 2 になる
+ * addPluginUse(counts, "Bad ID")          // → 何も変わらない
+ */
+export function addPluginUse(counts: DayCounts, id: string): void {
+  if (!PLUGIN_ID.test(id)) return;
+  const found = counts.pluginUsesById.find((p) => p.id === id);
+  if (found) found.count += 1;
+  else if (counts.pluginUsesById.length < MAX_PLUGIN_IDS) counts.pluginUsesById.push({ id, count: 1 });
+}
+
+/** プラグインの ID の形（契約の定数）。 */
+const PLUGIN_ID = new RegExp(PLUGIN_ID_PATTERN);
 
 /**
  * 使い始めの段階を、その日に初めて起きたときだけ残す。
@@ -273,6 +300,13 @@ function mergeCounts(base: DayCounts, read: unknown): DayCounts {
       const fileSize = SIZES.find((x) => x === p?.fileSize);
       const duration = DURATIONS.find((x) => x === p?.duration);
       if (fileSize && duration && count(p.count) > 0) base.parseTimes.push({ fileSize, duration, count: count(p.count) });
+    }
+  }
+  if (Array.isArray(src["pluginUsesById"])) {
+    for (const p of src["pluginUsesById"] as { id?: unknown; count?: unknown }[]) {
+      const id = typeof p?.id === "string" && PLUGIN_ID.test(p.id) ? p.id : null;
+      const n = count(p?.count);
+      if (id && n > 0 && base.pluginUsesById.length < MAX_PLUGIN_IDS && !base.pluginUsesById.some((x) => x.id === id)) base.pluginUsesById.push({ id, count: n });
     }
   }
   return base;

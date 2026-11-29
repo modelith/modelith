@@ -1,6 +1,6 @@
 // 利用状況の集計（F-TEL-1）の単体テスト。
 import { describe, expect, it } from "vitest";
-import { addCheck, addOnboarding, addParseTime, bump, emptyCounts, newState, readState, rollover, viewCounter, type Counter } from "./state";
+import { addCheck, addOnboarding, addParseTime, addPluginUse, bump, MAX_PLUGIN_IDS, emptyCounts, newState, readState, rollover, viewCounter, type Counter } from "./state";
 
 const NOW = new Date("2026-11-28T10:00:00Z");
 
@@ -64,6 +64,42 @@ describe("回数を足す", () => {
     addOnboarding(state, "folderOpened");
     // Assert
     expect(state.onboarding).toEqual(["saved", "folderOpened"]);
+  });
+});
+
+describe("addPluginUse（プラグインの ID ごとの回数）", () => {
+  it("同じ ID は足し合わせ、新しい ID は加える", () => {
+    // Arrange
+    const counts = emptyCounts();
+    // Act
+    addPluginUse(counts, "jp.example.lint");
+    addPluginUse(counts, "jp.example.lint");
+    addPluginUse(counts, "io.acme.export");
+    // Assert
+    expect(counts.pluginUsesById).toEqual([{ id: "jp.example.lint", count: 2 }, { id: "io.acme.export", count: 1 }]);
+  });
+
+  it("残す ID は上限まで。上限を超えた新しい ID は残さず、残した ID は足し続ける（境界値）", () => {
+    // Arrange
+    const counts = emptyCounts();
+    for (let i = 0; i < MAX_PLUGIN_IDS; i++) addPluginUse(counts, `jp.example.p${i}`);
+    // Act
+    addPluginUse(counts, "jp.example.over");
+    addPluginUse(counts, "jp.example.p0");
+    // Assert
+    expect(counts.pluginUsesById).toHaveLength(MAX_PLUGIN_IDS);
+    expect(counts.pluginUsesById.some((p) => p.id === "jp.example.over")).toBe(false);
+    expect(counts.pluginUsesById[0]).toEqual({ id: "jp.example.p0", count: 2 });
+  });
+
+  it("形の正しくない ID は残さない（異常系）", () => {
+    // Arrange
+    const counts = emptyCounts();
+    // Act
+    addPluginUse(counts, "Bad ID");
+    addPluginUse(counts, "nodot");
+    // Assert
+    expect(counts.pluginUsesById).toEqual([]);
   });
 });
 
@@ -149,6 +185,7 @@ describe("readState（保存した集計を読む）", () => {
         aiRewrites: "x",
         secret: "package P;",
         parseTimes: [{ fileSize: "lt10kb", duration: "lt100ms", count: 2 }, { fileSize: "huge", duration: "lt100ms", count: 1 }, { fileSize: "lt10kb", duration: "lt100ms", count: 0 }, null],
+        pluginUsesById: [{ id: "jp.example.lint", count: 3 }, { id: "Bad ID", count: 1 }, { id: "jp.example.lint", count: 5 }, { id: "io.acme.x", count: 0 }, null],
       },
       onboarding: ["saved", "hacked", 3],
       weeks: 0,
@@ -163,6 +200,7 @@ describe("readState（保存した集計を読む）", () => {
     counts.edits.rename = 2;
     counts.pluginUses = 1;
     counts.parseTimes = [{ fileSize: "lt10kb", duration: "lt100ms", count: 2 }];
+    counts.pluginUsesById = [{ id: "jp.example.lint", count: 3 }];
     expect(got).toEqual({ day: "2026-11-27", counts, onboarding: ["saved"], weeks: 1, lastWeek: 2969, firstQuarter: "2026-Q4" });
   });
 });

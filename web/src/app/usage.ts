@@ -8,6 +8,7 @@ import type { Channel, ErrorKind, OnboardingStep } from "../plugins/generated/pr
 import { environment } from "../usage/report";
 import { UsageReporter, type UsageLevel } from "../usage/reporter";
 import type { Counter } from "../usage/state";
+import { fetchListedIds } from "../usage/registry";
 import { flatten, postReport } from "../usage/transport";
 import { ask } from "./dialog";
 import { $, store } from "./dom";
@@ -16,6 +17,7 @@ import { toast } from "./sync";
 /** 画面の部品が使う、回数を足す口（UsageReporter のうち、数える操作だけ）。 */
 export interface UsageCounter {
   count(counter: Counter): void;
+  plugin(id: string): void;
   check(problems: number): void;
   parseTime(size: number, ms: number): void;
   step(step: OnboardingStep): void;
@@ -23,7 +25,7 @@ export interface UsageCounter {
 }
 
 /** 送信が無いビルドで使う、何もしない口。 */
-const SILENT: UsageCounter = { count() {}, check() {}, parseTime() {}, step() {}, error() {} };
+const SILENT: UsageCounter = { count() {}, plugin() {}, check() {}, parseTime() {}, step() {}, error() {} };
 
 let reporter: UsageReporter | null = null;
 
@@ -94,11 +96,12 @@ export function countWasmLoadFailure(endpoint: string = __USAGE_ENDPOINT__): voi
  * ブラウザの保存領域・送信・時計・環境をつないだ、送信の段取りを作る。
  *
  * @param endpoint 受け口の URL
+ * @param registryIndex プラグインの登録簿の索引の URL（既定はビルドに埋め込んだもの。空なら索引を読まず、ID ごとの回数を残さない）
  * @returns 送信の段取り（作っただけでは何も送らない）
  * @example
  * newReporter("https://telemetry.example/v1/events").level() // → "all"（設定していなければ）
  */
-function newReporter(endpoint: string): UsageReporter {
+function newReporter(endpoint: string, registryIndex: string = __REGISTRY_INDEX__): UsageReporter {
   return new UsageReporter({
     store,
     send: (report) => postReport(endpoint, report, (url, init) => fetch(url, init)),
@@ -106,6 +109,7 @@ function newReporter(endpoint: string): UsageReporter {
     env: () => environment(navigator.userAgent, window.innerWidth, document.documentElement.lang, hasFsAccess(window)),
     sender: { appVersion: __APP_VERSION__, channel: channelOf(__USAGE_CHANNEL__) },
     base: new URL(import.meta.env.BASE_URL, location.href).href,
+    ...(registryIndex ? { listed: () => fetchListedIds(registryIndex, (url, init) => fetch(url, init)) } : {}),
   });
 }
 

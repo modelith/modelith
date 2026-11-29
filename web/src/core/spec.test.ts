@@ -1185,6 +1185,55 @@ describe("KerML の宣言（KerML 8.2.3〜8.2.5。KerML は 0.3.0 以降）", ()
   });
 });
 
+describe("「::」を含む引用名（Name と QualifiedName、8.2.2.3。引用名の中の「::」は区切りではない。#324）", () => {
+  it("型・特殊化・関係の相手として、1 つの名前で解決する", () => {
+    // Arrange
+    const text =
+      "package P { requirement def 'r::1'; part def 'has::colons'; part y : 'has::colons'; part def Z :> 'has::colons'; satisfy 'r::1' by y; }\n" +
+      "package Q { part v : P::'has::colons'; }";
+    // Act
+    const m = build(parse(text));
+    // Assert
+    expect(m.problems).toEqual([]);
+    expect(m.edges.filter((e) => e.kind === "defined").map((e) => e.to)).toEqual(["has::colons", "has::colons"]);
+  });
+
+  it("見つからないときは、名前を 1 つのものとして知らせる", () => {
+    // Arrange・Act
+    const m = build(parse("package P { part y : 'no::such'; }"));
+    // Assert
+    expect(m.problems.map((p) => p.msg)).toEqual(["型「no::such」が見つかりません（y）"]);
+  });
+});
+
+describe("流れの端の、型の定義のポート（FlowEnd の特徴の連鎖、8.2.2.16。#345）", () => {
+  it("使用の型の定義に書いたポートへの流れは、問題にしない", () => {
+    // Arrange（x.pq の pq は、x の型 AB から引き継いだポート）
+    const text = "package P { part def AB { port pq; } part x : AB; part z : AB; flow x.pq to z.pq; }";
+    // Act・Assert
+    expect(problems(text)).toEqual([]);
+  });
+
+  it("要素にも型の定義にも無い名前は、問題にする", () => {
+    // Arrange
+    const text = "package P { part def AB { port pq; } part x : AB; part z : AB; flow x.nope to z.pq; }";
+    // Act・Assert
+    expect(problems(text)).toEqual(["ポート「nope」が x にありません"]);
+  });
+});
+
+describe("本体の結果の式（ResultExpressionMember、8.2.2.19。ConditionalExpression、KerML 8.2.5.8）", () => {
+  it("if で始まる結果の式（ConditionalExpression）は、if のアクションではなく式として読む（#340）", () => {
+    // Arrange（条件の後に ? があれば式。無ければ if のアクション（IfNode、8.2.2.17））
+    const expression = "package P { calc def Abs { in a : Real; if a > 0 ? a else -a } }";
+    const action = "package P { action def A { if x > 0 { action b; } else { action c; } } }";
+    // Act・Assert
+    expect(parse(expression).errors).toEqual([]);
+    expect(parse(action).errors).toEqual([]);
+    expect(parse(action).entries.map((e) => e.name)).toEqual(expect.arrayContaining(["b", "c"]));
+  });
+});
+
 describe("関係の本体の注釈（RelationshipBody 8.2.2.2、Dependency 8.2.2.3・AliasMember 8.2.2.5）", () => {
   it("dependency A to B { doc /* … */ }・alias C for A { doc /* … */ } の説明を、外側の package の説明にしない", () => {
     // Arrange

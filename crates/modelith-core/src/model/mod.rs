@@ -24,7 +24,7 @@ pub use views::{is_standard_view, std_view_label};
 
 use std::collections::{HashMap, HashSet};
 
-use crate::project::text::ref_segs;
+use crate::project::text::{is_qualified, last_segment, path_segs, ref_segs, shown_path, unquote};
 use crate::project::{Entry, ParseResult, RelKind, Span, merge};
 
 /// 図に描かない定義の種類（ほかの定義はすべて図に描く要素になる）。ツリーにだけ出す。
@@ -272,7 +272,7 @@ const QUANTITY_PACKAGES: &[&str] = &[
 /// is_quantity_path("MyLib::Value")   → false
 /// ```
 fn is_quantity_path(path: &str) -> bool {
-    let first = path.split("::").next().unwrap_or("");
+    let first = path_segs(path).first().copied().unwrap_or("");
     QUANTITY_PACKAGES.contains(&first)
 }
 
@@ -305,7 +305,7 @@ fn is_quantity_path(path: &str) -> bool {
 /// is_lib("", false)                → false   // 空の名前
 /// ```
 pub fn is_lib(path: &str, quantities_imported: bool) -> bool {
-    let name = path.rsplit("::").next().unwrap_or(path);
+    let name = unquote(last_segment(path));
     if LIBRARY_TYPES.contains(&name)
         || METACLASS_PACKAGES
             .iter()
@@ -313,7 +313,7 @@ pub fn is_lib(path: &str, quantities_imported: bool) -> bool {
     {
         return true;
     }
-    let qualified = path.contains("::");
+    let qualified = is_qualified(path);
     (name.ends_with("Value") || name.ends_with("Kind"))
         && (quantities_imported || (qualified && is_quantity_path(path)))
 }
@@ -1159,7 +1159,7 @@ impl<'a> Builder<'a> {
                     let who = if u.name.is_empty() { &u.kind } else { &u.name };
                     self.problem(
                         u.start,
-                        format!("型「{}」が見つかりません（{who}）", u.ty_path),
+                        format!("型「{}」が見つかりません（{who}）", shown_path(&u.ty_path)),
                         None,
                     );
                 }
@@ -1545,7 +1545,7 @@ impl<'a> Builder<'a> {
         })
     }
 
-    /// 流れの端のポート（`a.p` の `p`）。要素にポートがあればそこにつなぎ、ポートでも中身でもなければ問題にする。
+    /// 流れの端のポート（`a.p` の `p`）。要素にポートがあればそこにつなぎ、ポートでも中身でも、型の定義の中身でもなければ問題にする。
     /// つないだ端には `port:p` を `from_port`／`to_port` に入れる（モデルの `edges`・`problems` を書き換える）。`seg` が None なら何もしない。
     ///
     /// # 引数
@@ -1565,7 +1565,13 @@ impl<'a> Builder<'a> {
             } else {
                 self.model.edges[ed].to_port = port;
             }
-        } else if self.child_named(node.entry, seg).is_none() {
+        } else if self.child_named(node.entry, seg).is_none()
+            && self
+                .type_scope(node.entry)
+                .and_then(|t| self.child_named(t, seg))
+                .is_none()
+        {
+            // 要素自身の中身にも、その型の定義の中身（`part x : AB;` の AB のポート。#345）にも無い
             let msg = format!("ポート「{seg}」が {} にありません", node.name);
             self.problem(pos, msg, None);
         }

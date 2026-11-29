@@ -124,6 +124,7 @@ package ModelithRequirements {
         }
         requirement def <'F-EDIT-5'> ProblemsReq {
             doc /* 構文エラー・型や参照の見つからない箇所を、行番号付きで一覧にし、クリックでその行へ移る。
+                   計算の本体に書いた、if で始まる条件の式（calc def Abs { in a; if a > 0 ? a else -a }）は、if のアクションと取り違えて構文エラーにしない。
                    見つからない相手は、型（part x : Nope;）のほか、定義の特殊化（part def P :> Nope;）・別名の指す先（alias T for Nope;）・import の相手（import Nowhere::*;）も示す。
                    標準ライブラリの名前（ライブラリのパッケージで修飾した名前と、そこから名前を挙げて import した名前を含む）は示さず、フォルダを開いているときはほかのファイルの名前も解決する（F-FILE-15）。
                    ライブラリのパッケージを「::*」でまとめて import しただけの名前は、型・定義の特殊化・別名のどれも同じ基準で確かめる：
@@ -142,6 +143,7 @@ package ModelithRequirements {
         requirement def <'F-EDIT-8'> NoSilentDropReq {
             doc /* 正しい SysML v2 の宣言を黙って捨てたり、別の意味に取り違えたりしない。まだ扱えない構文は「まだ扱えない」と知らせる（ADR-0013）。
                    引用名（'a b'）で書いた参照は、遷移・順序・接続（内部ブロック図の部品の端を含む）・メッセージの端でも、引用符の中身を名前として解決する（8.2.2.3）。
+                   引用名の中の「::」（'a::b'）は修飾の区切りではなく名前の一部として扱い、型・特殊化・別名・import・関係・図に出す要素のどれでも 1 つの名前として解決する（#324）。
                    引用名の中のエスケープ（'a\'b' の「\'」と、「\"」「\\」。KerML 8.2.2.1）は、図・ツリー・SVG・draw.io の要素の名前と型では、表す文字に戻して示す（a'b）。
                    名前が空の要素（part def '';）は、名前で指せず図とツリーに出せないので、黙って消さずに「まだ扱えない」と問題一覧で知らせる */
         }
@@ -172,7 +174,8 @@ package ModelithRequirements {
             doc /* ビューをタブで複数開け、開いているタブと表示位置はブラウザに記憶する。記憶したタブが壊れていても（JSON でない・形の合わない項目がある）起動は止まらず、形の合わない項目だけを捨てて残りを戻す */
         }
         requirement def <'F-VIEW-3'> LayoutReq {
-            doc /* 未配置の要素は自動で並べ、手で動かした配置は、モデルごとの配置ファイル（model.sysml の隣の model.layout.json）に保存する（ADR-0005） */
+            doc /* 未配置の要素は自動で並べ、手で動かした配置は、モデルごとの配置ファイル（model.sysml の隣の model.layout.json）に保存する（ADR-0005）。
+                   線のラベルどうしが同じ位置に重なるとき（同じ 2 つの要素の間の線が同じ経路を通るときなど）は、後の線のラベルを 1 行ずつ下へずらし、どのラベルも読めるようにする */
         }
         requirement def <'F-VIEW-6'> UnsavedLayoutReq {
             doc /* 配置の保存先が無いとき（ファイルを 1 つだけ開いた・新規）は「配置は未保存」と画面に示し、保存の際に保存先を選ばせる。配置が黙って失われることはない（ADR-0005）。
@@ -1365,7 +1368,8 @@ package ModelithRequirements {
             }
         }
         verification def LayoutTest {
-            doc /* web/src/render/layout.test.ts・web/src/app/layout-file.test.ts：配置情報の読み書きと、配置ファイルの書式（キー順の固定・要素ごとに 1 行・壊れたファイル） */
+            doc /* web/src/render/layout.test.ts・web/src/app/layout-file.test.ts：配置情報の読み書きと、配置ファイルの書式（キー順の固定・要素ごとに 1 行・壊れたファイル）。
+                   web/src/render/geometry.test.ts：重なる線のラベルを 1 行ずつ下へずらすこと（同じ位置・横に並ぶだけ・縦に離れている・同じ 2 要素の間の 2 本の線。#325） */
             objective {
                 verify LayoutReq;
             }

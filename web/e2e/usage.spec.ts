@@ -95,7 +95,8 @@ test("F-TEL-1: テキストを書く・図のタブを切り替えると、使�
   await page.locator('#dialogButtons [data-id="ok"]').click();
   // Act（テキストを書き、2 つめのタブ（制御ループ）に切り替える）
   await page.locator("#ed").fill("package P { part def A; part def B; }");
-  await expect(page.locator("#gNodes .node")).not.toHaveCount(0);
+  // 書いた内容の解析が届く（同期の表示が「同期済み」に戻る）まで待つ
+  await expect(page.locator("#syncText")).toContainText("同期済み");
   await page.locator("#tabbar .tab").nth(1).click();
   await page.locator("#helpMenu > summary").click();
   await page.locator("#btnUsage").click();

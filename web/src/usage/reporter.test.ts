@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { UsageReport } from "../plugins/generated/protocol";
 import { LEVEL_KEY, MAX_ERROR_REPORTS, NOTICE_KEY, STATE_KEY, UsageReporter, levelOf } from "./reporter";
 
-function setup(opts: { notice?: boolean; level?: string } = {}) {
+function setup(opts: { notice?: boolean; level?: string; listed?: () => Promise<ReadonlySet<string> | null> } = {}) {
   const kv = new Map<string, string>();
   if (opts.notice !== false) kv.set(NOTICE_KEY, "1");
   if (opts.level) kv.set(LEVEL_KEY, opts.level);
@@ -16,6 +16,7 @@ function setup(opts: { notice?: boolean; level?: string } = {}) {
     env: () => ({ browser: "chrome", os: "linux", screen: "desktop", language: "ja", folderAccess: true }),
     sender: { appVersion: "0.3.0", channel: "stable" },
     base: "https://example.org/app/",
+    ...(opts.listed ? { listed: opts.listed } : {}),
   });
   return { kv, sent, clock, reporter };
 }
@@ -156,5 +157,61 @@ describe("UsageReporter", () => {
     // Assert
     expect(got).toMatchObject({ kind: "daily", saves: { folder: 1 }, browser: "chrome", appVersion: "0.3.0" });
     expect(s.sent).toEqual([]);
+  });
+
+  it("プラグインを使うと合計を足し、索引に載っている ID だけを ID ごとに足す。索引はその日に 1 回だけ取りに行く", async () => {
+    // Arrange
+    let fetched = 0;
+    const s = setup({ listed: async () => (fetched++, new Set(["jp.example.lint"])) });
+    // Act（取りに行っている間に 2 回、届いた後に 2 回使う）
+    const first = s.reporter.plugin("jp.example.lint");
+    void s.reporter.plugin("corp.internal.tool");
+    await first;
+    await s.reporter.plugin("jp.example.lint");
+    await s.reporter.plugin("corp.internal.tool");
+    // Assert
+    expect(fetched).toBe(1);
+    expect(JSON.parse(s.kv.get(STATE_KEY) ?? "").counts).toMatchObject({ pluginUses: 4, pluginUsesById: [{ id: "jp.example.lint", count: 2 }] });
+  });
+
+  it("日付が変わったら、索引を取りに行き直す", async () => {
+    // Arrange
+    let fetched = 0;
+    const s = setup({ listed: async () => (fetched++, new Set(["jp.example.lint"])) });
+    await s.reporter.plugin("jp.example.lint");
+    // Act
+    s.clock.now = new Date("2026-11-29T01:00:00Z");
+    await s.reporter.plugin("jp.example.lint");
+    // Assert
+    expect(fetched).toBe(2);
+    expect(s.sent.find((r) => r.kind === "daily")).toMatchObject({ pluginUses: 1, pluginUsesById: [{ id: "jp.example.lint", count: 1 }] });
+  });
+
+  it("索引を取れなかった日は、ID ごとの回数を足さず、合計だけを足す（異常系: 取れない・拒否・取りに行く口が無い）", async () => {
+    // Arrange
+    const none = setup({ listed: async () => null });
+    const rejected = setup({ listed: () => Promise.reject(new Error("offline")) });
+    const missing = setup();
+    // Act
+    for (const s of [none, rejected, missing]) await s.reporter.plugin("jp.example.lint");
+    // Assert
+    for (const s of [none, rejected, missing]) {
+      expect(JSON.parse(s.kv.get(STATE_KEY) ?? "").counts).toMatchObject({ pluginUses: 1, pluginUsesById: [] });
+    }
+  });
+
+  it("「すべて送る」でないとき・知らせの前は、数えず、索引も取りに行かない", async () => {
+    // Arrange
+    let fetched = 0;
+    const listed = async () => (fetched++, new Set(["jp.example.lint"]));
+    const errorsOnly = setup({ level: "errorsOnly", listed });
+    const beforeNotice = setup({ notice: false, listed });
+    // Act
+    await errorsOnly.reporter.plugin("jp.example.lint");
+    await beforeNotice.reporter.plugin("jp.example.lint");
+    // Assert
+    expect(fetched).toBe(0);
+    expect(errorsOnly.kv.has(STATE_KEY)).toBe(false);
+    expect(beforeNotice.kv.has(STATE_KEY)).toBe(false);
   });
 });

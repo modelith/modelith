@@ -12,3 +12,5 @@ declare const __APP_CHANNEL__: string;
 declare const __USAGE_ENDPOINT__: string;
 /** 利用状況の報告で名乗る系列（公式のページのビルドは `stable`・`rc`・`preview`、ほかは `other`。ADR-0026）。 */
 declare const __USAGE_CHANNEL__: string;
+/** プラグインの登録簿の索引の URL（プラグインの ID ごとの回数で、載っている ID だけを残すために読む。送らないビルドでは空。ADR-0026）。 */
+declare const __REGISTRY_INDEX__: string;

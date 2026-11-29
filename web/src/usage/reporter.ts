@@ -4,7 +4,7 @@
 
 import type { ErrorKind, OnboardingStep, UsageReport } from "../plugins/generated/protocol";
 import { dailyReport, errorReport, startupReport, type Environment, type SenderInfo } from "./report";
-import { addCheck, addOnboarding, addParseTime, bump, readState, rollover, type Counter, type UsageState } from "./state";
+import { addCheck, addOnboarding, addParseTime, addPluginUse, bump, readState, rollover, type Counter, type UsageState } from "./state";
 
 /** 送る段階（すべて送る・エラーだけ・送らない）。 */
 export type UsageLevel = "all" | "errorsOnly" | "off";
@@ -39,6 +39,18 @@ export interface ReporterDeps {
   sender: SenderInfo;
   /** アプリを配信している URL（末尾は `/`）。 */
   base: string;
+  /** 登録簿の索引に載っているプラグインの ID を取りに行く（取れなければ null）。無ければ ID ごとの回数は残さない。 */
+  listed?: () => Promise<ReadonlySet<string> | null>;
+}
+
+/** その日に取りに行った索引（ids が undefined の間は取りに行っている途中）。 */
+interface ListedToday {
+  day: string;
+  ids: ReadonlySet<string> | null | undefined;
+  /** 取りに行っている間に使った ID（届いたら確かめて足す）。 */
+  waiting: string[];
+  /** 取りに行き終えたら解決する Promise。 */
+  done: Promise<void>;
 }
 
 /**
@@ -60,6 +72,8 @@ export class UsageReporter {
   private state: UsageState | null = null;
   /** ページを開いてから送ったエラーの報告の数。 */
   private errorsSent = 0;
+  /** その日に取りに行った登録簿の索引（ページを開いている間、日に 1 回だけ取りに行く）。 */
+  private listedToday: ListedToday | null = null;
 
   /**
    * 送信の段取りを作る（作っただけでは何も読まず、何も送らない）。
@@ -138,6 +152,47 @@ export class UsageReporter {
    */
   count(counter: Counter): void {
     this.change((s) => bump(s.counts, counter));
+  }
+
+  /**
+   * プラグインの機能を使ったことを足す。合計の回数を 1 つ足し、ID が登録簿の索引に載っていれば、ID ごとの回数も足す。
+   * 索引は、その日に初めてプラグインを使ったときに 1 回だけ取りに行く。取れなかった日は、ID ごとの回数を足さない。
+   *
+   * @param id プラグインの ID
+   * @returns 索引を確かめて足し終えたら解決する Promise（待たなくてよい）
+   * @example
+   * reporter.plugin("jp.example.lint") // → 合計の回数が 1 増え、索引に載っていれば pluginUsesById にも足す
+   */
+  plugin(id: string): Promise<void> {
+    if (!this.counting()) return Promise.resolve();
+    this.count("pluginUses");
+    const day = this.current().day;
+    const today = this.listedToday?.day === day ? this.listedToday : this.fetchListed(day);
+    if (today.ids === undefined) today.waiting.push(id);
+    else if (today.ids?.has(id)) this.change((s) => addPluginUse(s.counts, id));
+    return today.done;
+  }
+
+  /**
+   * その日の索引を取りに行き始める。届いたら、待っている ID のうち載っているものを足す（日付が変わっていたら足さない）。
+   *
+   * @param day 今日（UTC。`YYYY-MM-DD`）
+   * @returns 取りに行っている途中の、その日の索引
+   * @example
+   * this.fetchListed("2026-11-29") // → { day: "2026-11-29", ids: undefined, waiting: [], done: Promise }
+   */
+  private fetchListed(day: string): ListedToday {
+    const today: ListedToday = { day, ids: undefined, waiting: [], done: Promise.resolve() };
+    this.listedToday = today;
+    const fetched = this.deps.listed ? this.deps.listed().catch(() => null) : Promise.resolve(null);
+    today.done = fetched.then((ids) => {
+      today.ids = ids;
+      const waiting = today.waiting;
+      today.waiting = [];
+      if (!ids || this.current().day !== day) return;
+      for (const id of waiting) if (ids.has(id)) this.change((s) => addPluginUse(s.counts, id));
+    });
+    return today;
   }
 
   /**

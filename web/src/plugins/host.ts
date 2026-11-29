@@ -114,8 +114,8 @@ export function initScriptHost(e: HostEnv): void {
     document.querySelectorAll<HTMLDetailsElement>("details.menu[open]").forEach((d) => (d.open = false));
     const plugin = b.dataset["plugin"] ?? "";
     const item = b.dataset["item"] ?? "";
-    // プラグインの機能を使った回数を、利用状況に数える（ADR-0026。すべてのプラグインの合計で、ID は送らない）
-    usage().count("pluginUses");
+    // プラグインの機能を使った回数を、利用状況に数える（ADR-0026。合計と、登録簿の索引に載っている ID ごとの回数）
+    usage().plugin(plugin);
     if (b.dataset["kind"] === "import") void runImport(plugin, item);
     else if (b.dataset["kind"] === "export") runExport(plugin, item);
     else runCommand(plugin, item);

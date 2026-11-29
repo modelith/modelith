@@ -10,7 +10,7 @@ import type { Plugin } from "vite";
  * - style-src：同梱の CSS と、要素の style 属性（図やエクスプローラーが style="--d:0" のような値を書く）
  * - img-src：favicon は data: の SVG
  * - font-src：同梱フォントのうち小さなファイルは、Vite が CSS に data: として埋め込む（assetsInlineLimit）
- * - connect-src：配信元だけ。利用状況の受け口（ADR-0026）がほかの配信元にあるビルドでは、その配信元だけを足す（contentSecurityPolicy）
+ * - connect-src：配信元だけ。利用状況の受け口と登録簿の索引（ADR-0026）がほかの配信元にあるビルドでは、その配信元だけを足す（contentSecurityPolicy）
  * - worker-src：コアの Worker は配信元のファイル
  * - object-src 'none'・base-uri 'none'・form-action 'none'：使わないものは閉じる
  */
@@ -52,14 +52,16 @@ export function usageOrigin(endpoint: string | undefined): string | null {
  * Content-Security-Policy の値を組み立てる。
  *
  * @param usageEndpoint 利用状況の受け口の URL（ADR-0026）。ほかの配信元なら、その配信元だけを connect-src に足す。無ければ足さない
+ * @param registryIndex プラグインの登録簿の索引の URL（ADR-0026）。足し方は受け口と同じ（同じ配信元なら 1 つだけ）
  * @returns `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; …` の形の 1 行
  * @example
  * contentSecurityPolicy() // → "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; …"
  * contentSecurityPolicy("https://telemetry.example.org/v1/events") // → "…; connect-src 'self' https://telemetry.example.org; …"
+ * contentSecurityPolicy("https://t.example.org/v1", "https://r.example.org/index.json") // → "…; connect-src 'self' https://t.example.org https://r.example.org; …"
  */
-export function contentSecurityPolicy(usageEndpoint?: string): string {
-  const origin = usageOrigin(usageEndpoint);
-  return DIRECTIVES.map(([name, value]) => `${name} ${name === "connect-src" && origin ? `${value} ${origin}` : value}`).join("; ");
+export function contentSecurityPolicy(usageEndpoint?: string, registryIndex?: string): string {
+  const origins = [...new Set([usageOrigin(usageEndpoint), usageOrigin(registryIndex)].filter((o): o is string => o !== null))];
+  return DIRECTIVES.map(([name, value]) => `${name} ${name === "connect-src" ? [value, ...origins].join(" ") : value}`).join("; ");
 }
 
 /**
@@ -84,17 +86,18 @@ export function injectCsp(html: string, policy: string = contentSecurityPolicy()
  * ビルドのときだけ index.html に CSP を差し込む Vite プラグイン（vite dev には付けない。HMR の WebSocket が CSP に引っかかるため）。
  *
  * @param usageEndpoint 利用状況の受け口の URL（ほかの配信元なら、その配信元との通信だけを許す）
+ * @param registryIndex プラグインの登録簿の索引の URL（許し方は受け口と同じ）
  * @returns Vite プラグイン
  * @example
  * defineConfig({ plugins: [cspPlugin("https://telemetry.example.org/v1/events")] })
  */
-export function cspPlugin(usageEndpoint?: string): Plugin {
+export function cspPlugin(usageEndpoint?: string, registryIndex?: string): Plugin {
   return {
     name: "modelith-csp",
     apply: "build",
     transformIndexHtml: {
       order: "post",
-      handler: (html) => injectCsp(html, contentSecurityPolicy(usageEndpoint)),
+      handler: (html) => injectCsp(html, contentSecurityPolicy(usageEndpoint, registryIndex)),
     },
   };
 }

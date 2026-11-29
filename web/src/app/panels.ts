@@ -23,6 +23,8 @@ import { baseViewOf, CC, defaultIbdContext, edgeById, ibdContexts, modelView, no
 import { isCtxOpen } from "./ctxmenu";
 import { goToGap } from "./gap-guide";
 import { t } from "../l10n";
+import { usage } from "./usage";
+import { viewCounter } from "../usage/state";
 
 /* ---- パネル配置 ---- */
 /** パネルの設定を置く localStorage のキー（起動に失敗したときに初期化する設定。Q-6）。 */
@@ -363,7 +365,7 @@ export function renderTabs(): void {
  * タブに切り替える（F-VIEW-2）。今のタブの対象と表示位置を保存してから、切り替え先のビュー・対象・工程を
  * S に反映し、選択と道具を解き、タブ・パレット・サブバー・図・インスペクタを描き直す。
  * 切り替え先に表示位置があれば戻し、無いか fit を指定したら全体を表示する（アクションの流れの図・状態遷移の図は、文字が読める大きさを保つ）。
- * タブを保存する。id のタブが無ければ何もしない。
+ * タブを保存し、図の表示を利用状況に数える（ADR-0026）。id のタブが無ければ何もしない。
  *
  * @param id 切り替え先のタブの id
  * @param opts keepSel：選択を解かない・fit：全体を表示する
@@ -401,6 +403,9 @@ export function activateTab(id: number, opts: { keepSel?: boolean; fit?: boolean
     applyTf();
   } else fit({ readable: true });
   saveTabs();
+  const counter = viewCounter(t.view, mv ? mv.kind : null);
+  if (counter) usage().count(counter);
+  usage().step("diagramOpened");
 }
 
 /**

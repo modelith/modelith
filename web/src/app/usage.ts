@@ -63,14 +63,7 @@ export function channelOf(channel: string): Channel {
  */
 export async function initUsage(startupMs: number, endpoint: string = __USAGE_ENDPOINT__): Promise<void> {
   if (!endpoint) return;
-  reporter = new UsageReporter({
-    store,
-    send: (report) => postReport(endpoint, report, (url, init) => fetch(url, init)),
-    now: () => new Date(),
-    env: () => environment(navigator.userAgent, window.innerWidth, document.documentElement.lang, hasFsAccess(window)),
-    sender: { appVersion: __APP_VERSION__, channel: channelOf(__USAGE_CHANNEL__) },
-    base: new URL(import.meta.env.BASE_URL, location.href).href,
-  });
+  reporter = newReporter(endpoint);
   const r = reporter;
   window.addEventListener("error", (ev) => r.error(ev.error ?? ev.message, "uncaughtError"));
   window.addEventListener("unhandledrejection", (ev) => r.error(ev.reason, "unhandledRejection"));
@@ -82,6 +75,38 @@ export async function initUsage(startupMs: number, endpoint: string = __USAGE_EN
   };
   if (r.noticeNeeded()) await showNotice(r);
   r.started(startupMs);
+}
+
+/**
+ * コア（wasm）を読み込めず、画面を組み立てられなかったことを数える（ADR-0026）。知らせも設定も出さない。
+ * 数えるのは、前に最初の知らせを見せていて「すべて送る」のときだけ（数えた回数は、次に開いたときのまとめで送る）。
+ *
+ * @param endpoint 受け口の URL（既定はビルドに埋め込んだもの。空なら何もしない）
+ * @example
+ * countWasmLoadFailure() // → 今日の「wasm を読み込めなかった回数」が 1 増える（「すべて送る」で、知らせを見せた後のとき）
+ */
+export function countWasmLoadFailure(endpoint: string = __USAGE_ENDPOINT__): void {
+  if (!endpoint) return;
+  newReporter(endpoint).count("wasmLoadFailures");
+}
+
+/**
+ * ブラウザの保存領域・送信・時計・環境をつないだ、送信の段取りを作る。
+ *
+ * @param endpoint 受け口の URL
+ * @returns 送信の段取り（作っただけでは何も送らない）
+ * @example
+ * newReporter("https://telemetry.example/v1/events").level() // → "all"（設定していなければ）
+ */
+function newReporter(endpoint: string): UsageReporter {
+  return new UsageReporter({
+    store,
+    send: (report) => postReport(endpoint, report, (url, init) => fetch(url, init)),
+    now: () => new Date(),
+    env: () => environment(navigator.userAgent, window.innerWidth, document.documentElement.lang, hasFsAccess(window)),
+    sender: { appVersion: __APP_VERSION__, channel: channelOf(__USAGE_CHANNEL__) },
+    base: new URL(import.meta.env.BASE_URL, location.href).href,
+  });
 }
 
 /**

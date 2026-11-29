@@ -22,6 +22,7 @@ import type { Pos } from "../render/layout";
 import { isPackageName, packageNameFor } from "./new-package";
 import { renamedMessage } from "./rename-text";
 import { t } from "../l10n";
+import { usage } from "./usage";
 
 /**
  * 定義の中で、まだ使われていない子の名前を作る。base が使われていれば、後ろに 2 から順に番号を付ける。
@@ -539,7 +540,7 @@ export function align(mode: AlignMode, ns: ModelNode[], L: Record<string, Pos>):
 }
 
 /**
- * 選択中の要素のうち、表示中のビューに座標のあるものを揃え、配置を確定してトーストで知らせる（F-VIEW-4）。
+ * 選択中の要素のうち、表示中のビューに座標のあるものを揃え、配置を確定してトーストで知らせる（F-VIEW-4）。利用状況に数える（ADR-0026）。
  * 2 個未満なら揃えず、「2 個以上選ぶと整列できます」とトーストを出す。
  *
  * @param mode 揃え方（`left`・`top`・`hspace`・`vspace`）
@@ -553,6 +554,7 @@ export function alignSel(mode: AlignMode): void {
   }
   align(mode, ns, L);
   commitLayout();
+  usage().count("layout.align");
   toast(t("app-aligned", { count: String(ns.length) }));
 }
 

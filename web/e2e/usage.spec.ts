@@ -88,6 +88,27 @@ test("F-TEL-1: 「ヘルプ」の設定で送る中身を確かめられ、数�
   expect(sent.map((r) => r["kind"])).toEqual(["startup"]);
 });
 
+test("F-TEL-1: テキストを書く・図のタブを切り替えると、使い始めの段階・図の表示・解析の時間・チェックを数える", async ({ page }) => {
+  // Arrange（知らせを閉じる）
+  await collect(page);
+  await openWithNotice(page);
+  await page.locator('#dialogButtons [data-id="ok"]').click();
+  // Act（テキストを書き、2 つめのタブ（制御ループ）に切り替える）
+  await page.locator("#ed").fill("package P { part def A; part def B; }");
+  await expect(page.locator("#gNodes .node")).not.toHaveCount(0);
+  await page.locator("#tabbar .tab").nth(1).click();
+  await page.locator("#helpMenu > summary").click();
+  await page.locator("#btnUsage").click();
+  await page.locator('#dialogButtons [data-id="preview"]').click();
+  // Assert
+  const detail = page.locator("#dialogDetail");
+  await expect(detail).toContainText("：textWritten");
+  await expect(detail).toContainText("：diagramOpened");
+  await expect(detail).toContainText("autoViews.control：1");
+  await expect(detail).not.toContainText("checks.runs：0");
+  await expect(detail).toContainText("parseTimes.0.fileSize：lt10kb");
+});
+
 test("F-TEL-1: 日付が変わった後に起動すると、前の日の回数を 1 回まとめて送る", async ({ page }) => {
   // Arrange（知らせを見せた後で、昨日の集計が残っている）
   const sent = await collect(page);

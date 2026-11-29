@@ -1,6 +1,6 @@
 // 利用状況の集計（F-TEL-1）の単体テスト。
 import { describe, expect, it } from "vitest";
-import { addCheck, addOnboarding, addParseTime, bump, emptyCounts, newState, readState, rollover, type Counter } from "./state";
+import { addCheck, addOnboarding, addParseTime, bump, emptyCounts, newState, readState, rollover, viewCounter, type Counter } from "./state";
 
 const NOW = new Date("2026-11-28T10:00:00Z");
 
@@ -64,6 +64,24 @@ describe("回数を足す", () => {
     addOnboarding(state, "folderOpened");
     // Assert
     expect(state.onboarding).toEqual(["saved", "folderOpened"]);
+  });
+});
+
+describe("viewCounter（図の表示を足す先）", () => {
+  it("自動の図は図の ID で、作成した図は描き方の種類で数える", () => {
+    // Arrange・Act・Assert
+    expect(viewCounter("trace", null)).toBe("autoViews.trace");
+    expect(viewCounter("all", null)).toBe("autoViews.all");
+    expect(viewCounter("ibd", "interconnection")).toBe("createdViews.interconnection");
+    expect(viewCounter("all", "general")).toBe("createdViews.general");
+    expect(viewCounter("seq", "sequence")).toBe("createdViews.sequence");
+  });
+
+  it("作成した図の知らない種類は「そのほか」、契約に無い自動の図は数えない（異常系）", () => {
+    // Arrange・Act・Assert
+    expect(viewCounter("all", "custom")).toBe("createdViews.other");
+    expect(viewCounter("unknown", null)).toBeNull();
+    expect(viewCounter("", null)).toBeNull();
   });
 });
 

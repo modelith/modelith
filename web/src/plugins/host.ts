@@ -11,6 +11,7 @@ import { errorText } from "../app/error-text";
 import { download } from "../app/export";
 import { S } from "../app/state";
 import { coreClient, onAnalyzedVersion, renderProblems, setText, toast, updateSync } from "../app/sync";
+import { usage } from "../app/usage";
 import { modelView } from "../app/views";
 import { t } from "../l10n";
 import type { PluginDataStore } from "./browser-store";
@@ -113,6 +114,8 @@ export function initScriptHost(e: HostEnv): void {
     document.querySelectorAll<HTMLDetailsElement>("details.menu[open]").forEach((d) => (d.open = false));
     const plugin = b.dataset["plugin"] ?? "";
     const item = b.dataset["item"] ?? "";
+    // プラグインの機能を使った回数を、利用状況に数える（ADR-0026。すべてのプラグインの合計で、ID は送らない）
+    usage().count("pluginUses");
     if (b.dataset["kind"] === "import") void runImport(plugin, item);
     else if (b.dataset["kind"] === "export") runExport(plugin, item);
     else runCommand(plugin, item);

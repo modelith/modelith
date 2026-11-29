@@ -105,9 +105,10 @@ export function coreClient(): CoreClient {
  * @param P 解析結果
  * @param M 解析結果から組み立てたモデル
  * @param findings チェックルールの結果（プラグインが無ければ空。ADR-0018 §2）
+ * @param _ms 解析にかかった時間（ここでは使わない。利用状況に数えるのは main.ts）
  * 反映した後、onAnalyzedVersion で登録した処理を呼ぶ。
  */
-export function onAnalyzed(version: number, P: ParseResult, M: Model, findings: RuleFinding[]): void {
+export function onAnalyzed(version: number, P: ParseResult, M: Model, findings: RuleFinding[], _ms = 0): void {
   S.P = P;
   S.M = M;
   S.findings = findings;

@@ -50,6 +50,17 @@ describe("利用状況の受け口（ADR-0026）", () => {
     expect(policy).toContain("default-src 'self';");
   });
 
+  it("登録簿の索引の配信元も足し、受け口と同じ配信元なら 1 つだけにする", () => {
+    // Act
+    const two = contentSecurityPolicy("https://telemetry.example.org/v1/events", "https://registry.example.org/index.json");
+    const same = contentSecurityPolicy("https://example.org/v1/events", "https://example.org/index.json");
+    const local = contentSecurityPolicy("/__usage", "/__registry/index.json");
+    // Assert
+    expect(two).toContain("connect-src 'self' https://telemetry.example.org https://registry.example.org;");
+    expect(same).toContain("connect-src 'self' https://example.org;");
+    expect(local).toContain("connect-src 'self';");
+  });
+
   it.each([[undefined], [""], ["/__usage"], ["http://telemetry.example.org/"], ["https://"], ["javascript:alert(1)"]])(
     "受け口が無い・同じ配信元・https でない・読めない（%s）なら、何も足さない（異常系・境界値）", (endpoint) => {
       // Act・Assert

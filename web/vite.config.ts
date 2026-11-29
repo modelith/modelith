@@ -7,7 +7,7 @@ import { cspPlugin } from "./tools/csp";
 import { fillHtml } from "./tools/l10n-html";
 import { appLicense, thirdPartyNotices, viteCoreLicense, type BundledPart } from "./tools/licenses";
 import { COPYRIGHT, rustCrateParts } from "./tools/licenses-io";
-import { usageChannelFor, usageEndpointFor } from "./tools/usage-endpoint";
+import { registryIndexFor, usageChannelFor, usageEndpointFor } from "./tools/usage-endpoint";
 
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
 
@@ -80,6 +80,8 @@ function bundledLicenses(): Plugin {
 export default defineConfig(({ command }) => {
   // 利用状況の受け口（ADR-0026）。既定で送り、MODELITH_USAGE_ENDPOINT を空にしたビルドと開発用の画面は送らない
   const usageEndpoint = usageEndpointFor(command, process.env.MODELITH_USAGE_ENDPOINT);
+  // プラグインの ID ごとの回数で、載っている ID だけを残すために読む登録簿の索引（送らないビルドは読まない）
+  const registryIndex = registryIndexFor(usageEndpoint, process.env.MODELITH_REGISTRY_INDEX);
   return {
     // GitHub Pages ではリポジトリ名のパス（/modelith/）の下に置く。CI が MODELITH_BASE で渡す
     base: process.env.MODELITH_BASE ?? "/",
@@ -92,8 +94,9 @@ export default defineConfig(({ command }) => {
       __USAGE_ENDPOINT__: JSON.stringify(usageEndpoint),
       // 利用状況の報告で名乗る系列。公式のページのビルド（MODELITH_CHANNEL を渡す）以外は other
       __USAGE_CHANNEL__: JSON.stringify(usageChannelFor(process.env.MODELITH_CHANNEL)),
+      __REGISTRY_INDEX__: JSON.stringify(registryIndex),
     },
-    plugins: [bundledLicenses(), l10nHtml(), cspPlugin(usageEndpoint)],
+    plugins: [bundledLicenses(), l10nHtml(), cspPlugin(usageEndpoint, registryIndex)],
     server: { fs: { allow: [".."] } },
     // e2e（e2e/*.spec.ts）は Playwright で動かすので、Vitest は src と tools の単体・結合テストだけを拾う
     test: { include: ["src/**/*.test.ts", "tools/**/*.test.ts"], setupFiles: ["src/l10n/setup.ts", "src/core/testing/setup.ts"] },

@@ -1,0 +1,31 @@
+name: Backport check
+
+# main に向けた fix/* が、dev の修正をプレビュー版で 7 日寝かせてから写したものかを確かめる（ADR-0030、scripts/check-backport.sh）。
+# 例外のラベルを付け外ししたときにも動かすため、ci.yml とは分ける（ci.yml を labeled で動かすと、重いテストまで走り直す）。
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+
+concurrency:
+  group: backport-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: read  # 例外のラベルを誰が付けたか
+
+jobs:
+  backport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # dev の祖先とプレビュー版のタグを見る
+      - name: Backport to main (ADR-0030)
+        run: scripts/check-backport.sh "$BASE_REF" "$HEAD_REF" "$PR_NUMBER"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}

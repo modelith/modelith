@@ -11,6 +11,7 @@
 | 結合 | モジュールの組み合わせ（コアとゴールデン、ワークスペースと偽のファイルシステム、要求仕様の検査） | 同上 | Vitest |
 | 統合（e2e） | ビルドしたアプリを Chromium で操作し、要求どおりに動くか（プラグインの隔離は Firefox・WebKit でも、スマホは iPhone・Android の端末の設定で） | `web/e2e/*.spec.ts` | Playwright |
 | 統合（UI） | 画面の見た目が変わっていないか（基準画像との比較） | `web/e2e/visual.spec.ts` と基準画像 `visual.spec.ts-snapshots/` | Playwright |
+| 結合（プロパティ） | どんな入力でも成り立つはずの性質（解析がロスレスで止まらない・位置の変換が行き来できる など）を、作った入力で | `crates/modelith-core/tests/properties.rs` | proptest |
 
 `scripts/check.sh` がこの順に実行し、失敗した段階で止まる。CI も同じ。
 
@@ -137,6 +138,32 @@ CI の `check` ジョブが失敗すると、ワークフロー `CI reports`（`
 - GitHub：Actions の `CI reports` を手で起動し、`run_id` に、`check` ジョブが失敗した CI の実行の ID（Actions の URL の `runs/` のあとの数）を渡す。`comment` にチェックを入れると、その実行の PR にコメントも付ける。
   `workflow_run` も手での起動も、ワークフローが既定ブランチ（`dev`）に入ってからしか動かない。
 - 続けて何度も失敗すると、待っている実行は最新の 1 つだけになる（GitHub の `concurrency` の決まり。間の実行の結果は置かれない）。
+
+## テストの質と速さを測る
+
+テストが通るかとは別に、「テストがどれだけ欠陥に気づけるか」と「コアがどれだけ速いか」を測る。
+どれも時間がかかるか、結果が実行環境で揺れるので、PR ごとの CI（`check`）では測らず、週に 1 回のワークフローと手元で動かす。
+数値の基準はまだ決めていないので、測った値では失敗にしない（測れなかったときだけ失敗にする）。結果はワークフローのジョブのサマリと成果物で見る。
+
+| 種類 | 何を測るか | 動かし方 | 定期的に動く場所 |
+| --- | --- | --- | --- |
+| カバレッジ | テストが通ったコードの割合（Rust は行・関数、web と cli は文・分岐・関数・行） | `scripts/coverage.sh` | `Quality`（`.github/workflows/quality.yml`、毎週月曜） |
+| ミューテーションテスト | コードを少しずつ壊したとき（比較の向き・値・関数の中身を変える）、テストが気づく割合 | `scripts/mutation.sh rust [<番号>/<数>]`・`web`・`cli` | `Mutation`（`.github/workflows/mutation.yml`、毎週日曜。Rust は 8 つに分けて並べる） |
+| 性能テスト | コアの解析の各段と、図からの名前の変更にかかる時間（合成のモデルの大きさを変えて） | `cargo bench -p modelith-core` | `Quality` |
+
+- **カバレッジ。** Rust は cargo-llvm-cov（`rustup component add llvm-tools-preview && cargo install --locked cargo-llvm-cov`）、web と cli は Vitest の v8（`npm run coverage`）。
+  web と cli のテストから呼んだ Rust のコア（wasm）の中は、Rust の側の数に入らない。e2e で通ったコードも数に入らない（画面のコードの割合が低く見えるのはそのため）。
+  結果は `target/llvm-cov/html/`・`web/reports/coverage/`・`cli/reports/coverage/`。
+- **ミューテーションテスト。** Rust は cargo-mutants（`cargo install --locked cargo-mutants`）、web と cli は Stryker（`npm run mutation`。テストは Vitest だけで、e2e は動かさない）。
+  生き残り（テストが気づかなかった変更）は、テストを足す候補。ただし、振る舞いが変わらない変更（同じ結果になる書き換え）も生き残るので、1 つずつ見て判断する。
+  Rust の全体は 1 台で 6 時間ほどかかる。手元では `cargo mutants -p modelith-core -f <ファイル>` のようにしぼるか、`--in-diff <差分>` で変えたところだけを試す。
+  web と cli は、ファイルをその場で書き換えて試し、終わったら元に戻す（Stryker の inPlace。web と cli は互いのフォルダのファイルを読むので、別の場所に写せない）。途中で止めたら `git status` で元に戻っているかを確かめる。
+  Stryker の設定は `web/stryker.config.json`・`cli/stryker.config.json`。値を変えるだけで結果が変わらない変更（静的な値の初期化。Stryker の static mutants）は、時間の大半を使うので試さない（`ignoreStatic`）。
+- **性能テスト。** criterion。入力はベンチマークの中で組み立てる合成のモデル（package 10・100・500 個）。要求 F-EDIT-1（図への反映は 1 秒以内が目安）の土台になる、解析からモデルまでの時間（`parse_to_model`）を見る。
+  `scripts/check.sh` は測らずに 1 回ずつ通し、合成のモデルに問題が無いこと・名前の変更が断られないことだけを確かめる。手元では、前回の結果と比べた変化も出る（`target/criterion/`）。
+- **プロパティベーステスト**（上の表）は、ふつうのテストとして `scripts/check.sh` で動く。破れる入力が見つかると、proptest が小さく縮めて示し、`crates/modelith-core/tests/properties.proptest-regressions` に残す（このファイルはコミットし、次からは最初に試す）。
+  決まった種の乱数で作った入力を通すテスト（`model/tests.rs` の `random_input_never_panics_and_positions_stay_in_text` など）も、これまでどおり単体テストにある。
+- **まだしていないこと。** カバレッジを見ながら入力を変えるファジング（cargo-fuzz）は、nightly のツールチェーンが要るので入れていない。
 
 ## e2e の書き方
 

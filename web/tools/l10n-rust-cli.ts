@@ -9,7 +9,7 @@ import { basename, join } from "node:path";
 import { checkDictionaries, hardcodedRustText, stripRustComments, withoutRustTests } from "./l10n.ts";
 
 /**
- * 検査する Rust のファイルか（テストとビルドの出力を除く）。
+ * 検査する Rust のファイルか（テスト・性能テストとビルドの出力を除く）。
  *
  * @param path ファイルのパス
  * @returns 検査するなら true
@@ -17,9 +17,10 @@ import { checkDictionaries, hardcodedRustText, stripRustComments, withoutRustTes
  * isTarget("crates/modelith-core/src/model/mod.rs")   // → true
  * isTarget("crates/modelith-core/src/model/tests.rs") // → false
  * isTarget("crates/modelith-cli/tests/check.rs")      // → false
+ * isTarget("crates/modelith-core/benches/core.rs")    // → false
  */
 function isTarget(path: string): boolean {
-  if (/(^|\/)(target|tests)\//.test(path)) return false;
+  if (/(^|\/)(target|tests|benches)\//.test(path)) return false;
   if (/\/tests\.rs$/.test(path)) return false;
   return path.endsWith(".rs");
 }

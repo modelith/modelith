@@ -52,3 +52,54 @@ jobs:
         with:
           name: bench
           path: target/criterion/
+
+  # カバレッジ（scripts/coverage.sh。Rust は cargo-llvm-cov、web と cli は Vitest の v8）
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update rustup itself
+        run: |
+          rustup self update
+          scripts/check-rustup.sh
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (2026-10)
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          check-latest: true  # 毎回その時点の、.nvmrc の版の最新（26.x）を使う（セキュリティリリースをすぐ取り込む）
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            cli/package-lock.json
+      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cli --ignore-scripts --no-audit --no-fund
+      # 入れたものは rust-cache が ~/.cargo/bin ごと残すので、2 回目からは入れ直さない
+      - run: cargo install --locked cargo-llvm-cov
+      - name: Measure the coverage
+        run: |
+          set -o pipefail
+          scripts/coverage.sh 2>&1 | tee coverage.txt
+          {
+            echo "## カバレッジ"
+            echo
+            echo "| 対象 | 行 | 関数 |"
+            echo "| --- | --- | --- |"
+            awk '/^TOTAL/ { printf "| Rust（crates） | %s | %s |\n", $10, $7 }' coverage.txt
+            for part in web cli; do
+              node -e 'const t = require(process.argv[1]).total; console.log(`| ${process.argv[2]} | ${t.lines.pct}% | ${t.functions.pct}% |`)' \
+                "$PWD/$part/reports/coverage/coverage-summary.json" "$part"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            target/llvm-cov/html/
+            web/reports/coverage/
+            cli/reports/coverage/

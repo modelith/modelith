@@ -24,7 +24,8 @@
     "mcp": "node src/main.ts mcp",
     "build": "../scripts/build-cli.sh",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@fluent/bundle": "0.19.1",
@@ -33,6 +34,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0"
   }

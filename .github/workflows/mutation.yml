@@ -1,0 +1,123 @@
+name: Mutation
+
+# ミューテーションテスト（scripts/mutation.sh、docs/development/testing.md の「テストの質と速さを測る」）。
+# コードを少しずつ壊し、テストがそれに気づくかを数える。とても時間がかかるので、PR ごとの CI には入れず、週に 1 回と手での起動で動かす。
+# Rust は 8 つに分けて並べて動かす。生き残り（テストが気づかなかった変更）があっても失敗にしない。結果はジョブのサマリと成果物に残す。
+on:
+  schedule:
+    - cron: "41 17 * * 6"  # 毎週日曜 2:41（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GitHub の実行環境の rustup は古いことがある。古い rustup はツールチェーンを取るときの TLS の確かめが甘い
+      # （RUSTSEC-2026-0382）ので、ツールチェーンを入れる前に rustup 自身を更新し、1.29.2 以上であることを確かめる
+      - name: Update rustup itself
+        run: |
+          rustup self update
+          scripts/check-rustup.sh
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (2026-10)
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # 入れたものは rust-cache が ~/.cargo/bin ごと残すので、2 回目からは入れ直さない
+      - run: cargo install --locked cargo-mutants
+      - name: Run the mutants of this shard
+        run: scripts/mutation.sh rust "${{ matrix.shard }}/8"
+      - name: Summarize
+        if: always()
+        run: |
+          out=mutants.out-${{ matrix.shard }}/mutants.out
+          [[ -d $out ]] || exit 0
+          {
+            echo "## ミューテーションテスト（Rust、${{ matrix.shard }}/8）"
+            echo
+            for kind in caught missed timeout unviable; do
+              echo "- $kind: $(wc -l < "$out/$kind.txt" 2>/dev/null || echo 0)"
+            done
+            echo
+            echo "生き残り（テストが気づかなかった変更）:"
+            echo
+            echo '```'
+            head -n 200 "$out/missed.txt" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-rust-${{ matrix.shard }}
+          path: mutants.out-${{ matrix.shard }}/
+          if-no-files-found: ignore
+
+  typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [web, cli]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update rustup itself
+        run: |
+          rustup self update
+          scripts/check-rustup.sh
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (2026-10)
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          check-latest: true  # 毎回その時点の、.nvmrc の版の最新（26.x）を使う（セキュリティリリースをすぐ取り込む）
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            cli/package-lock.json
+      # cli のテストは web のファイルも読むので、両方の依存を入れる
+      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cli --ignore-scripts --no-audit --no-fund
+      - name: Run the mutants
+        run: scripts/mutation.sh "${{ matrix.part }}"
+      - name: Summarize
+        if: always()
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          report=$PART/reports/mutation/mutation.json
+          [[ -f $report ]] || exit 0
+          node -e '
+            const r = require(process.argv[1]);
+            const n = {};
+            for (const f of Object.values(r.files)) for (const m of f.mutants) n[m.status] = (n[m.status] ?? 0) + 1;
+            const killed = (n.Killed ?? 0) + (n.Timeout ?? 0);
+            const valid = killed + (n.Survived ?? 0) + (n.NoCoverage ?? 0);
+            console.log(`## ミューテーションテスト（${process.argv[2]}）\n`);
+            console.log(`- スコア（殺せた割合）: ${valid ? ((100 * killed) / valid).toFixed(2) : "-"}%`);
+            for (const [k, v] of Object.entries(n)) console.log(`- ${k}: ${v}`);
+          ' "$PWD/$report" "$PART" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-${{ matrix.part }}
+          path: ${{ matrix.part }}/reports/mutation/
+          if-no-files-found: ignore

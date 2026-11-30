@@ -99,6 +99,17 @@ export default defineConfig(({ command }) => {
     plugins: [bundledLicenses(), l10nHtml(), cspPlugin(usageEndpoint, registryIndex)],
     server: { fs: { allow: [".."] } },
     // e2e（e2e/*.spec.ts）は Playwright で動かすので、Vitest は src と tools の単体・結合テストだけを拾う
-    test: { include: ["src/**/*.test.ts", "tools/**/*.test.ts"], setupFiles: ["src/l10n/setup.ts", "src/core/testing/setup.ts"] },
+    test: {
+      include: ["src/**/*.test.ts", "tools/**/*.test.ts"],
+      setupFiles: ["src/l10n/setup.ts", "src/core/testing/setup.ts"],
+      // カバレッジ（npm run coverage。scripts/coverage.sh が使う）。コアの wasm の中は Rust の側で測る
+      coverage: {
+        provider: "v8",
+        include: ["src/**/*.ts", "tools/**/*.ts"],
+        exclude: ["**/*.test.ts", "**/*.d.ts", "src/core/wasm/**", "src/core/testing/**"],
+        reporter: ["text-summary", "html", "json-summary"],
+        reportsDirectory: "reports/coverage",
+      },
+    },
   };
 });

@@ -68,6 +68,10 @@ stage_integration() {
   scripts/build-cli.sh --smoke
   step "[integration] rust（crates/*/tests）"
   if compgen -G 'crates/*/tests/*.rs' >/dev/null; then cargo test --workspace --test '*' --quiet; else echo "なし"; fi
+  # 性能テストは測らずに 1 回ずつ通し、合成のモデルが壊れていないこと・操作が断られないことだけを確かめる。
+  # 速さを測るのは cargo bench と、定期的に動く .github/workflows/quality.yml（docs/development/testing.md）
+  step "[integration] rust の性能テストが動くこと（crates/*/benches。測らない）"
+  cargo test -p modelith-core --bench core --quiet
 }
 
 stage_system() {

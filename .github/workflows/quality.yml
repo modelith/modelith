@@ -1,0 +1,105 @@
+name: Quality
+
+# テストの質と速さを測る（docs/development/testing.md の「テストの質と速さを測る」）。
+# 時間がかかり、速さは実行環境で揺れるので、PR ごとの CI（ci.yml）には入れず、週に 1 回と手での起動で動かす。
+# 結果はジョブのサマリと成果物に残す。数値の基準はまだ決めていないので、測った値では失敗にしない（測れなかったときだけ失敗にする）。
+on:
+  schedule:
+    - cron: "23 18 * * 0"  # 毎週月曜 3:23（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # 性能テスト（crates/modelith-core/benches。criterion）
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GitHub の実行環境の rustup は古いことがある。古い rustup はツールチェーンを取るときの TLS の確かめが甘い
+      # （RUSTSEC-2026-0382）ので、ツールチェーンを入れる前に rustup 自身を更新し、1.29.2 以上であることを確かめる
+      - name: Update rustup itself
+        run: |
+          rustup self update
+          scripts/check-rustup.sh
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (2026-10)
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Run the benchmarks
+        run: |
+          set -o pipefail
+          cargo bench -p modelith-core --bench core 2>&1 | tee bench.txt
+          {
+            echo "## 性能テスト（コア）"
+            echo
+            echo '名前は「段/package の数」。time は [下限 推定値 上限]。'
+            echo
+            echo '```'
+            grep -E '^[a-z_]+/[a-z_]+/[0-9]+|^\s+time:' bench.txt | sed -E 's/^\s+/    /'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench
+          path: target/criterion/
+
+  # カバレッジ（scripts/coverage.sh。Rust は cargo-llvm-cov、web と cli は Vitest の v8）
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update rustup itself
+        run: |
+          rustup self update
+          scripts/check-rustup.sh
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (2026-10)
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          check-latest: true  # 毎回その時点の、.nvmrc の版の最新（26.x）を使う（セキュリティリリースをすぐ取り込む）
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            cli/package-lock.json
+      - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix cli --ignore-scripts --no-audit --no-fund
+      # 入れたものは rust-cache が ~/.cargo/bin ごと残すので、2 回目からは入れ直さない
+      - run: cargo install --locked cargo-llvm-cov
+      - name: Measure the coverage
+        run: |
+          set -o pipefail
+          scripts/coverage.sh 2>&1 | tee coverage.txt
+          {
+            echo "## カバレッジ"
+            echo
+            echo "| 対象 | 行 | 関数 |"
+            echo "| --- | --- | --- |"
+            awk '/^TOTAL/ { printf "| Rust（crates） | %s | %s |\n", $10, $7 }' coverage.txt
+            for part in web cli; do
+              node -e 'const t = require(process.argv[1]).total; console.log(`| ${process.argv[2]} | ${t.lines.pct}% | ${t.functions.pct}% |`)' \
+                "$PWD/$part/reports/coverage/coverage-summary.json" "$part"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: |
+            target/llvm-cov/html/
+            web/reports/coverage/
+            cli/reports/coverage/

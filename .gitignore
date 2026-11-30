@@ -40,6 +40,7 @@ web/playwright-report/
 reference/mock/
 web/reports/
 cli/reports/
+.stryker-tmp/
 
 # 公開（scripts/pages-build.sh）でテストが落ちたときの結果
 pages-test-results/

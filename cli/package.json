@@ -25,7 +25,8 @@
     "build": "../scripts/build-cli.sh",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@fluent/bundle": "0.19.1",
@@ -33,6 +34,8 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.1.1",
     "typescript": "^7.0.2",

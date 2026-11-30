@@ -161,5 +161,5 @@ npm のコマンドは 11.15.0 以上を使う（`npm install -g npm@latest`）�
 4. `## <前の版> をお使いの方へ`（任意）：保存形式の変更など、前の版から移る人への注意
 5. ご注意・商標・ライセンス（決まった部分。`web/tools/release-notes.ts` の `FOOTER`）
 
-形は `scripts/check.sh` が検査する（`release-notes-cli.ts check`）。書き方の細則は [release スキル](../../.claude/skills/release/SKILL.md)。
+形は `scripts/check.sh` が検査する（`release-notes-cli.ts check`）。パッチ（`X.Y.Z` で Z ≥ 1）は、段階を付けた版と、「新しい機能」「改善」の節を検査で落とす（ADR-0030）。`release-prepare.sh` も、段階を付けたパッチの版では止まる。書き方の細則は [release スキル](../../.claude/skills/release/SKILL.md)。
 公開済みの版の本文を直すときは、ファイルを直す PR をマージしてから「Release draft」を版を渡して手で起動する（本文だけを差し替える）。

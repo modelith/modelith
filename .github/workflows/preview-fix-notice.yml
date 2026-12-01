@@ -1,0 +1,46 @@
+name: Preview fix notice
+
+# プレビュー版（alpha・beta）を公開し終えたら、その版で直した Issue に「確かめてください」と書く（scripts/notify-preview-fixes.sh）。
+# VS Code は、閉じた Issue の修正が Insiders に入ったら、報告した人に確かめてもらう（Automated Issue Triaging）。
+# 安定版に写す前の「7 日、報告が無い」（ADR-0030）を、報告した人の目でも確かめるため。
+# リリースの公開ではなく、公開のワークフロー（Pages）が済んでから動かす（プレビュー版の場所に新しい版が出てから知らせる）。
+on:
+  workflow_run:
+    workflows: [Pages]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: preview-fix-notice
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    # 公開に成功した、dev の定義での公開（pages.yml の pick・build・deploy）だけ
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read       # リリースの一覧とタグを読む
+      pull-requests: read  # PR の本文から閉じた Issue を読む
+      issues: write        # Issue にコメントする
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0  # 版のタグの間のコミットを見る
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          check-latest: true  # 毎回その時点の、.nvmrc の版の最新（26.x）を使う（セキュリティリリースをすぐ取り込む）
+      - name: Pick the preview version
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release list --limit 200 --json tagName,isDraft | node web/tools/channels-cli.ts | tee -a "$GITHUB_OUTPUT"
+      - name: Tell the reporters of the fixed issues
+        if: steps.pick.outputs.preview != ''
+        run: scripts/notify-preview-fixes.sh "$PREVIEW"
+        env:
+          PREVIEW: ${{ steps.pick.outputs.preview }}
+          GH_TOKEN: ${{ github.token }}

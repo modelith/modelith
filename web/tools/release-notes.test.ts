@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHANGE_SECTIONS, compareVersions, FOOTER, isPrerelease, isVersion, previousVersion, skeleton, TODO, validate } from "./release-notes";
+import { CHANGE_SECTIONS, compareVersions, FOOTER, isPatch, isPrerelease, isVersion, PATCH_SECTIONS, previousVersion, skeleton, TODO, validate, versionProblems } from "./release-notes";
 
 /** 形の正しいノート。 */
 const good = (version = "0.1.0-alpha.4", upgrade = "") =>
@@ -72,6 +72,65 @@ describe("validate", () => {
   it("変更の節は 1 つだけでもよい（境界値）", () => {
     // Act・Assert
     expect(validate("0.1.0-alpha.4", `# Modelith 0.1.0-alpha.4\n\n要約。\n\n## その他\n\n- 文書：直しました\n\n${FOOTER}`)).toEqual([]);
+  });
+});
+
+describe("パッチ（ADR-0030）", () => {
+  /** パッチの形の正しいノート。 */
+  const patch = (version: string, sections: string) => `# Modelith ${version}\n\n要約です。\n\n${sections}${FOOTER}`;
+
+  it("パッチのひな形は「不具合の修正」と「その他」の節だけを持つ", () => {
+    // Act
+    const s = skeleton("0.2.1", "0.2.0");
+    // Assert
+    for (const h of PATCH_SECTIONS) expect(s).toContain(`${h}\n`);
+    expect(s).not.toContain("## 新しい機能");
+    expect(s).not.toContain("## 改善");
+  });
+
+  it("不具合の修正だけのパッチは問題が無い", () => {
+    // Act・Assert
+    expect(validate("0.2.1", patch("0.2.1", "## 不具合の修正\n\n- 名前：正しく変わるようになりました\n\n"))).toEqual([]);
+  });
+
+  it("パッチに新しい機能・改善の節があれば落ちる（異常系）", () => {
+    // Arrange
+    const text = patch("0.2.1", "## 新しい機能\n\n- 枠：描けます\n\n## 改善\n\n- 速さ：速くなりました\n\n## 不具合の修正\n\n- 名前：直りました\n\n");
+    // Act・Assert
+    expect(validate("0.2.1", text)).toEqual(["パッチには不具合の修正だけを入れます。## 新しい機能、## 改善は次の版で出してください（ADR-0030）"]);
+  });
+
+  it("MINOR の正式版（PATCH が 0）は新しい機能を書いてよい（境界値）", () => {
+    // Act・Assert
+    expect(validate("0.3.0", good("0.3.0"))).toEqual([]);
+  });
+
+  it.each([
+    ["0.2.1", true],
+    ["0.2.10", true],
+    ["0.2.1-rc.1", true],
+    ["0.3.0", false],
+    ["0.3.0-rc.1", false],
+    ["1.0.0", false],
+  ])("isPatch(%s) = %s", (v, expected) => {
+    expect(isPatch(v)).toBe(expected);
+  });
+
+  it.each([
+    ["0.2.1", []],
+    ["0.3.0-rc.1", []],
+    ["0.3.0-alpha.1", []],
+    ["0.2.1-rc.1", ["パッチ（0.2.1）には rc などの段階を付けず、0.2.1 として出してください（ADR-0030）"]],
+    ["0.2.1-beta.1", ["パッチ（0.2.1）には rc などの段階を付けず、0.2.1 として出してください（ADR-0030）"]],
+  ])("versionProblems(%s)", (v, expected) => {
+    expect(versionProblems(v)).toEqual(expected);
+  });
+
+  it("段階の付いたパッチのノートは、形が正しくても落ちる（異常系）", () => {
+    // Act・Assert
+    expect(validate("0.2.1-rc.1", patch("0.2.1-rc.1", "## 不具合の修正\n\n- 名前：直りました\n\n"))).toEqual([
+      "パッチ（0.2.1）には rc などの段階を付けず、0.2.1 として出してください（ADR-0030）",
+    ]);
   });
 });
 

@@ -1,0 +1,27 @@
+name: Needs info
+
+# 報告した人の返事を待っている Issue（needs-info）を毎日見回る（scripts/close-needs-info.sh、issue-triage スキル）。
+# 14 日返事が無ければ決まった文で閉じ、返事があればラベルを外す。VS Code はボットが 7 日で、Kubernetes は 20 日で閉じる。
+on:
+  schedule:
+    - cron: "17 0 * * *"  # 毎日 9:17（日本時間）
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: needs-info
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read  # スクリプトを取り出す
+      issues: write   # コメント・ラベル・閉じる
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Close issues with no reply, unlabel issues with a reply
+        run: scripts/close-needs-info.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

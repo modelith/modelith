@@ -1,6 +1,7 @@
 // アプリ全体の約束（C-2・C-3・C-8・C-9・Q-2・F-EXP-*）
 import { readFileSync } from "node:fs";
 import { stageLabel } from "../src/app/stage";
+import { browserLabel, osLabel } from "../src/app/bug-report";
 import type { Download, Page } from "@playwright/test";
 import { expect, openApp, test } from "./fixtures";
 
@@ -54,6 +55,26 @@ test("C-3: ヘルプのソースへのリンクは、動いている版のコミ
   // Assert
   await expect(page.locator("#sourceLink")).toHaveAttribute("href", /^https:\/\/github\.com\/modelith\/modelith\/tree\/[0-9a-f]{40}$/);
   await expect(page.locator("#appVersion")).toHaveText(/^\d+\.\d+\.\d+\S* \([0-9a-f]{7}\)$/);
+});
+
+test("F-TEL-2: ヘルプの「不具合を報告（GitHub）」は、版と環境を書き込んだ不具合の報告の下書きを新しいタブで開く", async ({ page }) => {
+  // Arrange
+  await openApp(page);
+  // Act
+  await page.locator("#helpMenu summary").click();
+  const link = page.locator("#bugReportLink");
+  // Assert
+  await expect(link).toHaveText("不具合を報告（GitHub）");
+  await expect(link).toHaveAttribute("target", "_blank");
+  const href = new URL((await link.getAttribute("href")) ?? "");
+  expect(`${href.origin}${href.pathname}`).toBe("https://github.com/modelith/modelith/issues/new");
+  expect(href.searchParams.get("template")).toBe("bug.yml");
+  expect(href.searchParams.get("version")).toMatch(new RegExp(`^${pkg.version.replace(/[.+]/g, "\\$&")} \\([0-9a-f]{7}\\)$`));
+  // 環境の欄は、テストのブラウザの名乗りから決まる
+  const ua = await page.evaluate(() => navigator.userAgent);
+  expect(href.searchParams.get("env")).toBe([browserLabel(ua), osLabel(ua)].filter(Boolean).join(" / "));
+  expect(href.searchParams.get("env")).toMatch(/^\S.* \/ \S/);
+  expect([...href.searchParams.keys()].sort()).toEqual(["env", "template", "version"]);
 });
 
 test("C-8: 見出しと「ヘルプ」に、版の名前から決めた開発段階を示す", async ({ page }) => {

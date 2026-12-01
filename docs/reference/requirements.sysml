@@ -544,7 +544,10 @@ package ModelithRequirements {
                    安定版・候補版・プレビュー版を名乗るのは、公式のページのビルドだけで、ほかのビルドは「そのほか」として送る */
         }
         requirement def <'F-TEL-2'> BugReportReq {
-            doc /* 予定：0.3.0。「ヘルプ」の「不具合を報告」から、版と環境を書き込んだ報告の下書きを開き、中身を見てから送れる。モデルの中身は書き込まない */
+            doc /* 「ヘルプ」の「不具合を報告（GitHub）」から、GitHub の不具合の報告の下書きを開き、中身を見てから送れる。
+                   下書きには、版（ビルドのコミットがあれば、その短い名前を添える）と、ブラウザの種類と主な版・OS の種類を書き込む。
+                   モデルの中身・ファイル名・要素の名前は書き込まない。何も送らずに開くだけで、送るのは利用者が GitHub で送ったときだけ。
+                   要望は、別の項目「要望を送る（GitHub）」から、要望の下書きを開く */
         }
 
         // ---- 言語（ADR-0027。0.3.0 で土台、0.4.0 で英語） -------------------
@@ -1124,6 +1127,14 @@ package ModelithRequirements {
                    web/src/channel.test.ts：保存の名前を系列ごとに分ける（安定版はそのまま・リリース候補版は @rc・プレビュー版は @preview・系列の無いビルドと知らない系列は安定版と同じ） */
             objective {
                 verify ReleaseChannelReq;
+            }
+        }
+        verification def BugReportTest {
+            doc /* web/src/app/bug-report.test.ts：不具合の報告の下書きの URL に、版（コミットがあれば短い名前を添える）・ブラウザの種類と主な版・OS の種類だけを入れること
+                   （Chrome・Edge・Firefox・Safari と、見分けられないブラウザ・OS、コミットの無いビルド、URL に使えない文字を含む版）。
+                   web/e2e/shell.spec.ts：「ヘルプ」の「不具合を報告（GitHub）」が、版と環境を書き込んだ不具合の報告の下書きを新しいタブで開くリンクになっていること */
+            objective {
+                verify BugReportReq;
             }
         }
         verification def StageTest {

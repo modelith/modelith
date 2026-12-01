@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # PR の大きさを、向け先との分かれ目から数えるため
       - name: PR base (feature branches target dev)
         run: scripts/check-pr-base.sh "$BASE_REF" "$HEAD_REF"
         env:
@@ -31,6 +33,11 @@ jobs:
         run: scripts/check-pr-title.sh "$PR_TITLE"
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
+      # 大きすぎる PR に注意を出す（止めない。Google の small CLs）
+      - name: PR size (notice only)
+        run: scripts/check-pr-size.sh "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
 
   # 依存の既知の脆弱性（RustSec・npm advisories。本番に入る依存だけを見る）と、npm の配布物の署名・来歴（provenance）
   audit:

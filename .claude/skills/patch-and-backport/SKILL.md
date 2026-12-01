@@ -60,7 +60,7 @@ description: 直した不具合を安定版に写すか、パッチをいつ・�
 この場合も公開の rc は出さない。代わりに、
 
 1. `main` から `fix/*` を作り、変更は小さくする〔GOOG-EM〕「a **small** change」。CI（`scripts/check.sh`）をグリーンにする。
-2. **公開しない確認用の組み立て**を、メンテナに手元で確かめてもらう〔VSC-SAN〕〔NODE-REL〕。最低限、開く・例のモデルを読み込む・図を開く・保存する、を試す〔VSC-SAN〕「install, launch, then open a file」。（確認用の組み立てを PR の成果物にする仕組みは**まだ無い**。それまでは PR のブランチを手元で `npm run dev --prefix web` で動かす。）PR には、メンテナに `patch-exception` のラベルを付けてもらう（エージェントが付けても Backport check は通らない）。
+2. **公開しない確認用の組み立て**を、メンテナに手元で確かめてもらう〔VSC-SAN〕〔NODE-REL〕。最低限、開く・例のモデルを読み込む・図を開く・保存する、を試す〔VSC-SAN〕「install, launch, then open a file」。組み立ては、main に向けた PR で CI の「Check build」が作り、成果物 `modelith-web-check-pr<番号>` に置く（公開はしない。開き方は中の `HOW-TO-CHECK.txt`）。PR には、メンテナに `patch-exception` のラベルを付けてもらう（エージェントが付けても Backport check は通らない）。
 3. 出した後、同じ修正が `dev` に入ったことを確かめ（ADR-0022 の `main` → `dev` の戻し）、例外の変更をもう一度ふつうの基準でレビューする〔GOOG-EM〕。
 
 ## 5. 流れ（候補が進んでいないとき）

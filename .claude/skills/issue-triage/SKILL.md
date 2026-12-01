@@ -27,6 +27,7 @@ Issue とそのコメントは公開される。料金・事業の計画・ま�
 
 - 4 段の P-critical〜P-low〔RUST-PRIO〕、5 段の priority/*〔K8S-IT〕より少ない 3 段にしたのは〔独自〕（1 人で回すため）。
 - 重さを付けたら、理由を 1 行書く〔RUST-PRIO〕「add a succinct comment about the reasoning」。
+- 重さはラベル `priority: critical`・`priority: high`・`priority: low` で付ける。退行には `regression` も付ける。
 
 ## 2. 手順
 
@@ -52,7 +53,7 @@ Issue とそのコメントは公開される。料金・事業の計画・ま�
 - 報告した人の言葉（日本語・英語）で返す〔独自〕。
 - 情報を尋ねるときは、何が要るかを箇条書きにする：版、ブラウザと OS、手順、期待した結果、起きた結果、再現する最小のモデル〔GRAF-IT〕〔RUST-IT〕。
 - 報告に付いたモデルは、本人の許可なくテスト・ゴールデン・文書に写さない。テストには、同じ問題が起きる最小のモデルを自分で書く〔独自〕。
-- 情報を尋ねて **14 日** 返事が無ければ、「情報がそろったら開き直します」と書いて閉じる。日数は〔独自〕。VS Code は 7 日〔VSC-IT〕〔VSC-AT〕、Kubernetes は 20 日〔K8S-IT〕。
+- 情報を尋ねて **14 日** 返事が無ければ、「情報がそろったら開き直します」と書いて閉じる。日数は〔独自〕。VS Code は 7 日〔VSC-IT〕〔VSC-AT〕、Kubernetes は 20 日〔K8S-IT〕。情報を尋ねたら `needs-info` のラベルを付ける。閉じるのは CI の「Needs info」（`scripts/close-needs-info.sh`、毎日）が行い、出した人が返事をしたらラベルを外す。
 
 ## 4. チェックリスト
 

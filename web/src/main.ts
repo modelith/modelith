@@ -11,6 +11,7 @@ import "./style.css";
 import { START_SAMPLE, sampleChoices } from "./app/sample-catalog";
 import { initCanvas, fit } from "./app/canvas";
 import { stageLabel } from "./app/stage";
+import { bugReportUrl } from "./app/bug-report";
 import { initCtxMenu } from "./app/ctxmenu";
 import { initDiagramList } from "./app/diagram-list";
 import { $, isFormField, store } from "./app/dom";
@@ -89,6 +90,8 @@ function initMenus(): void {
   $("#appCopyright").textContent = __APP_COPYRIGHT__;
   // AGPL §13：動いている版のソースを指す
   if (__APP_COMMIT__) $<HTMLAnchorElement>("#sourceLink").href = `https://github.com/modelith/modelith/tree/${__APP_COMMIT__}`;
+  // 不具合の報告の下書きに、版と環境を書き込む（F-TEL-2）。開くだけで、送るのは利用者が GitHub で送ったとき
+  $<HTMLAnchorElement>("#bugReportLink").href = bugReportUrl(__APP_VERSION__, __APP_COMMIT__, navigator.userAgent);
   // ライセンスの中身（AGPL-3.0・プラグイン例外・無保証）は、動いている版の GitHub のライセンスの節で読んでもらう
   if (__APP_COMMIT__) $<HTMLAnchorElement>("#licenseLink").href = `https://github.com/modelith/modelith/blob/${__APP_COMMIT__}/README.md#license`;
 }

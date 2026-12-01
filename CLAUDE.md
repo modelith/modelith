@@ -77,6 +77,7 @@ Rust のコアをブラウザ（wasm）・CLI・サーバで共有する。全�
 | カバレッジ・ミューテーションテスト・性能テスト（時間がかかるので check.sh に入れない。週に 1 回 CI で動く） | `scripts/coverage.sh`、`scripts/mutation.sh rust\|web\|cli`、`cargo bench -p modelith-core`（詳しくは [テスト](docs/development/testing.md) の「テストの質と速さを測る」） |
 | リリースの準備（版の書き換えとノートのひな形） | `scripts/release-prepare.sh <版>`（リリースノートの検査は `node web/tools/release-notes-cli.ts check [<版>]`） |
 | PR タイトル検証 | `scripts/check-pr-title.sh "<title>"` |
+| PR の大きさ（1000 行を超えたら注意だけ出す） | `scripts/check-pr-size.sh origin/dev` |
 | PR 向け先検証 | `scripts/check-pr-base.sh <base> <head>` |
 
 ## ハーネス（自動で動くもの）

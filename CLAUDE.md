@@ -24,6 +24,9 @@ Rust のコアをブラウザ（wasm）・CLI・サーバで共有する。全�
 | [programming-principles](.claude/skills/programming-principles/SKILL.md) | SOLID、テスト可能なコード（判断と I/O の分離・依存の注入）、YAGNI、可読性 |
 | [testing-principles](.claude/skills/testing-principles/SKILL.md) | ISTQB の 7 原則、単体 → 結合 → 統合、同値分割・境界値・正常系／異常系、AAA パターン |
 | [release](.claude/skills/release/SKILL.md) | 版を出す手順（下書きまで。公開はメンテナ）と、リリースノートの決まった形 |
+| [patch-and-backport](.claude/skills/patch-and-backport/SKILL.md) | 直した不具合を安定版に写すかの判断（ADR-0030）。写してよい種類、写す条件、例外 |
+| [pr-review](.claude/skills/pr-review/SKILL.md) | PR のレビューの観点、指摘の重さ（必須・Nit・任意・参考）、通す基準、自分の PR を入れる前の確かめ |
+| [issue-triage](.claude/skills/issue-triage/SKILL.md) | Issue の仕分け（再現・重さ・退行・行き先）と返事の書き方 |
 
 スキルは「書くときの指針」であり、ハーネスで強制するのは fmt・clippy・ShellCheck・テストの成否と、関数の doc コメント（ADR-0008）。
 同じ種類の違反が繰り返されたら、その時点で機械的な検査を足す。

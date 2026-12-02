@@ -150,6 +150,7 @@ CI の `check` ジョブが失敗すると、ワークフロー `CI reports`（`
 | カバレッジ | テストが通ったコードの割合（Rust は行・関数、web と cli は文・分岐・関数・行） | `scripts/coverage.sh` | `Quality`（`.github/workflows/quality.yml`、毎週月曜） |
 | ミューテーションテスト | コードを少しずつ壊したとき（比較の向き・値・関数の中身を変える）、テストが気づく割合 | `scripts/mutation.sh rust [<番号>/<数>]`・`web`・`cli` | `Mutation`（`.github/workflows/mutation.yml`、毎週日曜。Rust は 8 つに分けて並べる） |
 | 性能テスト | コアの解析の各段と、図からの名前の変更にかかる時間（合成のモデルの大きさを変えて） | `cargo bench -p modelith-core` | `Quality` |
+| ファジング | カバレッジを見ながら入力を変えても、コアが落ちないか・決まりを破らないか | `scripts/fuzz.sh [<秒>] [<ターゲット>...]` | `Quality`（ターゲットごとに 10 分。落ちる入力が見つかったら失敗にする） |
 
 - **カバレッジ。** Rust は cargo-llvm-cov（`rustup component add llvm-tools-preview && cargo install --locked cargo-llvm-cov`）、web と cli は Vitest の v8（`npm run coverage`）。
   web と cli のテストから呼んだ Rust のコア（wasm）の中は、Rust の側の数に入らない。e2e で通ったコードも数に入らない（画面のコードの割合が低く見えるのはそのため）。
@@ -163,7 +164,13 @@ CI の `check` ジョブが失敗すると、ワークフロー `CI reports`（`
   `scripts/check.sh` は測らずに 1 回ずつ通し、合成のモデルに問題が無いこと・名前の変更が断られないことだけを確かめる。手元では、前回の結果と比べた変化も出る（`target/criterion/`）。
 - **プロパティベーステスト**（上の表）は、ふつうのテストとして `scripts/check.sh` で動く。破れる入力が見つかると、proptest が小さく縮めて示し、`crates/modelith-core/tests/properties.proptest-regressions` に残す（このファイルはコミットし、次からは最初に試す）。
   決まった種の乱数で作った入力を通すテスト（`model/tests.rs` の `random_input_never_panics_and_positions_stay_in_text` など）も、これまでどおり単体テストにある。
-- **まだしていないこと。** カバレッジを見ながら入力を変えるファジング（cargo-fuzz）は、nightly のツールチェーンが要るので入れていない。
+- **ファジング。** cargo-fuzz（`rustup toolchain install nightly --profile minimal && cargo install --locked cargo-fuzz`）。ターゲットは `crates/modelith-core/fuzz/fuzz_targets/` にあり、nightly が要るのでワークスペースには入れていない。
+  - `parse`：どんなテキストでも、字句 → 構文 → 投影 → モデル → ルールの検査を落ちずに終えるか。構文木がテキストを保つか、誤りの位置がテキストの中にあるか。
+  - `project_file`：どんな `modelith.json` でも落ちずに読むか。読めたものは、書き出して読み直すと同じになるか。
+  - `rules`：どんな `rules.yaml` でも落ちずに読み、モデルに当てられるか。
+  - 種は `fuzz/corpus/<ターゲット>/seed-*`（コミットする）と、`parse` には `reference/golden/cases/` のテキスト。実行中に増えた入力はコミットしない。
+  - 落ちる入力が見つかったら `fuzz/artifacts/<ターゲット>/` に残る。`cargo +nightly fuzz run <ターゲット> <ファイル>` で再現し、直したら、その入力を単体テストか種（`seed-*`）にする。
+  - 性能テストやカバレッジと違い、見つかったら失敗にする（落ちる入力は欠陥なので）。
 
 ## e2e の書き方
 

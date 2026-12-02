@@ -1,0 +1,41 @@
+# ファジング（cargo-fuzz。docs/development/testing.md の「テストの質と速さを測る」）。
+# nightly のツールチェーンが要るので、ワークスペースに入れず、check.sh でも動かさない。週に 1 回 .github/workflows/quality.yml で動く。
+#
+#   cd crates/modelith-core && cargo +nightly fuzz run <ターゲット> -- -max_total_time=60
+[package]
+name = "modelith-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+modelith-core = { path = ".." }
+
+# 本体のワークスペースに入らない（cargo-fuzz の決まった形）
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "project_file"
+path = "fuzz_targets/project_file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rules"
+path = "fuzz_targets/rules.rs"
+test = false
+doc = false
+bench = false

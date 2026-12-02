@@ -137,6 +137,17 @@ fn parse_then_to_text_round_trips_unknown_keys() {
     );
 }
 
+#[test]
+fn parse_then_to_text_keeps_numbers_in_unknown_keys_exact() {
+    // Arrange（ファジングで見つかった入力：220E+22 は、速いが丸めの甘い読み方では 2.1999999999999997e24 になる）
+    let text = r#"{"x":{"n":220E+22,"m":0.1}}"#;
+    // Act
+    let written = to_text(&project_of(text));
+    // Assert（書き戻しても、数は変わらない）
+    assert_eq!(project_of(&written), project_of(text));
+    assert!(written.contains("\"n\": 2.2e+24"), "{written}");
+}
+
 // --- parse: 異常系 ---
 
 #[test]

@@ -74,7 +74,7 @@ Rust のコアをブラウザ（wasm）・CLI・サーバで共有する。全�
 | cli（MCP のサーバ）のテスト | `npm test --prefix cli`（単体・結合。コアは Rust の wasm で動く）。手元で動かすのは `node cli/src/main.ts mcp <フォルダ>`（図の書き出しは `node cli/src/main.ts export <フォルダ> …`）。配る形の組み立ては `scripts/build-cli.sh` |
 | wasm のビルド（web・cli のテスト、アプリの前に必要） | `scripts/build-wasm.sh` |
 | ゴールデン再生成 | `node reference/tools/gen-golden.mjs` |
-| カバレッジ・ミューテーションテスト・性能テスト（時間がかかるので check.sh に入れない。週に 1 回 CI で動く） | `scripts/coverage.sh`、`scripts/mutation.sh rust\|web\|cli`、`cargo bench -p modelith-core`（詳しくは [テスト](docs/development/testing.md) の「テストの質と速さを測る」） |
+| カバレッジ・ミューテーションテスト・性能テスト・ファジング（時間がかかるので check.sh に入れない。週に 1 回 CI で動く） | `scripts/coverage.sh`、`scripts/mutation.sh rust\|web\|cli`、`cargo bench -p modelith-core`、`scripts/fuzz.sh`（nightly と cargo-fuzz が要る）（詳しくは [テスト](docs/development/testing.md) の「テストの質と速さを測る」） |
 | リリースの準備（版の書き換えとノートのひな形） | `scripts/release-prepare.sh <版>`（リリースノートの検査は `node web/tools/release-notes-cli.ts check [<版>]`） |
 | PR タイトル検証 | `scripts/check-pr-title.sh "<title>"` |
 | PR の大きさ（1000 行を超えたら注意だけ出す） | `scripts/check-pr-size.sh origin/dev` |

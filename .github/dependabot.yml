@@ -53,3 +53,11 @@ updates:
     commit-message:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
+    # skrifa は resvg（usvg）が使うのと同じ版に揃えている（crates/modelith-raster/Cargo.toml）。
+    # 別々に上げると skrifa と read-fonts が 2 つずつ入り、こちらの skrifa は feature が無くてビルドできない
+    groups:
+      resvg:
+        patterns:
+          - "resvg"
+          - "usvg"
+          - "skrifa"

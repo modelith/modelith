@@ -11,7 +11,7 @@ name: CI reports
 # - ブランチ名などの信頼できない文字列を、式（${{ }}）でシェルの文に埋め込まない。実行の情報は、実行の ID から API で取り直す。
 # - トークンは、要る手順にだけ env で渡す。置き場所へ書くトークンは、成果物を扱い終えてから作る。
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] runs only the default branch's scripts; never checks out or runs PR code (policy C)
     workflows: [CI]
     types: [completed]
   # 試すためのもの。過去の実行の ID を渡すと、その実行の結果を置く（check ジョブが失敗した実行だけ）

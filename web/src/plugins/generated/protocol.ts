@@ -1,5 +1,5 @@
 // plugin-sdk の packages/typescript/src/generated/protocol.ts のコピー。編集しないこと。
-// 取得元: git+https://github.com/modelith/plugin-sdk?rev=16c308610c503686c440f0f1a32c468af82b136f#16c308610c503686c440f0f1a32c468af82b136f
+// 取得元: git+https://github.com/modelith/plugin-sdk?rev=d5b0bda58f5348d45d3d286f252ca6b4b57bb8dc#d5b0bda58f5348d45d3d286f252ca6b4b57bb8dc
 // 更新: Cargo.toml の plugin-sdk の rev を変えてから node web/tools/plugin-protocol-cli.ts sync（scripts/check.sh が古さを検出する）
 
 // 生成物。編集しないこと。定義元: crates/modelith-plugin-protocol

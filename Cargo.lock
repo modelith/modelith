@@ -677,7 +677,7 @@ dependencies = [
 [[package]]
 name = "modelith-plugin-protocol"
 version = "0.2.0"
-source = "git+https://github.com/modelith/plugin-sdk?rev=16c308610c503686c440f0f1a32c468af82b136f#16c308610c503686c440f0f1a32c468af82b136f"
+source = "git+https://github.com/modelith/plugin-sdk?rev=d5b0bda58f5348d45d3d286f252ca6b4b57bb8dc#d5b0bda58f5348d45d3d286f252ca6b4b57bb8dc"
 dependencies = [
  "serde",
  "serde_json",

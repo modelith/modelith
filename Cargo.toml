@@ -13,7 +13,7 @@ rust-version = "1.85"
 modelith-core = { path = "crates/modelith-core" }
 modelith-messages = { path = "crates/modelith-messages" }
 # プラグインとの契約（ADR-0004・ADR-0018）。版は plugin-sdk のコミットで固定する
-modelith-plugin-protocol = { git = "https://github.com/modelith/plugin-sdk", rev = "16c308610c503686c440f0f1a32c468af82b136f" }
+modelith-plugin-protocol = { git = "https://github.com/modelith/plugin-sdk", rev = "d5b0bda58f5348d45d3d286f252ca6b4b57bb8dc" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

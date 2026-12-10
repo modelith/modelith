@@ -16,6 +16,8 @@ export interface ToolParam {
   description: string;
   /** 省けないなら true。 */
   required?: boolean;
+  /** 数（`2`）でも受けるなら true。受けた数は文字列（`"2"`）にして道具に渡す。 */
+  numeric?: boolean;
 }
 
 /** 道具 1 つ。 */
@@ -215,7 +217,7 @@ export const TOOLS: Tool[] = [
       subject: { description: "The qualified name of a part def, state def, action def or occurrence def (from list_elements), to draw the diagram of that element." },
       file: { description: "A model file from list_files, for an automatic diagram of that file." },
       view: { description: "The automatic diagram: all (everything), structure (block definition), trace (requirement traceability), control or behavior. Default all. Only with file." },
-      scale: { description: "The size of a PNG: 1, 2 or 3 times the size of the diagram. Default 1. Only with png." },
+      scale: { description: "The size of a PNG: 1, 2 or 3 times the size of the diagram. Default 1. Only with png.", numeric: true },
     },
     run: ({ core, project, renderer, rasterizer }, args) => {
       const { format, scale } = outputFormat(args);

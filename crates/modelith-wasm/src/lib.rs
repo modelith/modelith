@@ -1300,7 +1300,7 @@ mod tests {
         let json = model_snapshot_json(text);
         // Assert
         assert!(
-            json.starts_with(r#"{"elements":[{"key":"A","name":"A","kind":"part def","ports":[],"range":{"start":{"line":0,"character":12}"#),
+            json.starts_with(r#"{"elements":[{"key":"A","name":"A","kind":"part def","ports":[],"supertypes":[],"attributes":[],"range":{"start":{"line":0,"character":12}"#),
             "{json}"
         );
     }

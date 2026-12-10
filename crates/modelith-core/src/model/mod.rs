@@ -1146,6 +1146,7 @@ impl<'a> Builder<'a> {
             from_port: None,
             to_port: None,
             end_label: None,
+            meta: None,
         });
         self.model.edges.len() - 1
     }
@@ -1580,7 +1581,9 @@ impl<'a> Builder<'a> {
                     if let (Some(a), Some(b)) = (self.node_for(ea), self.node_for(eb))
                         && a != b
                     {
-                        self.add_edge("dependency", a, b, dependency_label(name, meta), src);
+                        let i =
+                            self.add_edge("dependency", a, b, dependency_label(name, meta), src);
+                        self.model.edges[i].meta = (!meta.is_empty()).then(|| meta.clone());
                     }
                 }
             }

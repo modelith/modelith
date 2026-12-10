@@ -421,6 +421,67 @@ fn snapshot_includes_ports_with_type_and_direction() {
 }
 
 #[test]
+fn snapshot_passes_dependencies_with_their_metadata() {
+    // Arrange（印の付いた依存・印の無い依存。#derivation は導出のまま）
+    let text = "package P {\n  metadata def failureOf;\n  part def A;\n  part def B;\n  part def C;\n  #failureOf dependency from A to B;\n  dependency from C to B;\n}\n";
+    // Act
+    let s = snapshot_of(text);
+    // Assert
+    let deps: Vec<(RelationKind, &str, &str, Option<&str>)> = s
+        .relations
+        .iter()
+        .map(|r| {
+            (
+                r.kind,
+                r.from.as_str(),
+                r.to.as_str(),
+                r.metadata.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        deps,
+        [
+            (RelationKind::Dependency, "A", "B", Some("failureOf")),
+            (RelationKind::Dependency, "C", "B", None),
+        ]
+    );
+}
+
+#[test]
+fn snapshot_passes_supertypes_and_attribute_values_as_written() {
+    // Arrange（型の特殊化と、値を書いた属性・値の無い属性）
+    let text = "package P {\n  occurrence def FailureMode { attribute severityRating; attribute effect; }\n  occurrence def Stall :> FailureMode {\n    attribute :>> severityRating = 7;\n    attribute :>> effect = \"no torque\";\n    attribute note;\n  }\n}\n";
+    // Act
+    let s = snapshot_of(text);
+    // Assert
+    let stall = s.elements.iter().find(|e| e.name == "Stall").unwrap();
+    let attributes: Vec<(&str, &str)> = stall
+        .attributes
+        .iter()
+        .map(|a| (a.name.as_str(), a.value.as_str()))
+        .collect();
+    assert_eq!(
+        (stall.supertypes.as_slice(), attributes.as_slice()),
+        (
+            ["FailureMode".to_owned()].as_slice(),
+            [("severityRating", "7"), ("effect", "\"no torque\"")].as_slice()
+        )
+    );
+}
+
+#[test]
+fn snapshot_element_without_types_or_values_has_none() {
+    // Arrange（境界値: 型も属性も無い）
+    let text = "package P {\n  part def A;\n}\n";
+    // Act
+    let s = snapshot_of(text);
+    // Assert
+    let a = s.elements.iter().find(|e| e.key == "A").unwrap();
+    assert!(a.supertypes.is_empty() && a.attributes.is_empty());
+}
+
+#[test]
 fn snapshot_of_empty_text_is_empty() {
     // Arrange（境界値: 空のテキスト）
     let text = "";

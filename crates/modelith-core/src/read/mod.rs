@@ -291,6 +291,7 @@ fn relations(model: &Model, whole: &ParseResult, key: &str) -> Vec<ElementRelati
                 kind: relation_word(e.kind).to_owned(),
                 direction,
                 other: name_of(other),
+                metadata: e.meta.clone(),
             })
         })
         .collect()

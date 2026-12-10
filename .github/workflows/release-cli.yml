@@ -41,12 +41,13 @@ jobs:
         run: |
           rustup self update
           scripts/check-rustup.sh
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable (2026-10)
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12)
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false  # a release does not read caches that pull requests could fill
           node-version-file: .nvmrc
           check-latest: true  # 毎回その時点の、.nvmrc の版の最新（26.x）を使う（セキュリティリリースをすぐ取り込む）
       - run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
@@ -76,11 +77,12 @@ jobs:
       # registry-url は渡さない（渡すと、鍵を使う設定が書かれ、結び付けでの認証を妨げる）
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
+          package-manager-cache: false  # a release does not read caches that pull requests could fill
           node-version-file: .nvmrc
           check-latest: true
       - name: Use an npm that can stage a package
         # npm stage publish は npm 11.15.0 から。Node に付いてくる版に頼らず、決めた版を使う
-        run: npm install --global --ignore-scripts npm@12.2.3
+        run: npm install --global --ignore-scripts npm@12.2.3  # zizmor: ignore[adhoc-packages] a fixed npm version, not a project dependency
       - name: Stage the package on npm
         env:
           GH_TOKEN: ${{ github.token }}

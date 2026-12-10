@@ -33,6 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # 手で起動したときは選んだブランチ、push のときはそのコミット
           ref: ${{ inputs.branch || github.ref }}
           fetch-depth: 0  # main が dev に戻っているか（祖先か）を確かめるため、すべての履歴と origin/main を取る

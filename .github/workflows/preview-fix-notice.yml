@@ -5,7 +5,7 @@ name: Preview fix notice
 # 安定版に写す前の「7 日、報告が無い」（ADR-0030）を、報告した人の目でも確かめるため。
 # リリースの公開ではなく、公開のワークフロー（Pages）が済んでから動かす（プレビュー版の場所に新しい版が出てから知らせる）。
 on:
-  workflow_run:
+  workflow_run:  # zizmor: ignore[dangerous-triggers] runs only the default branch's scripts; never checks out or runs PR code (policy C)
     workflows: [Pages]
     types: [completed]
 
@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: dev
           fetch-depth: 0  # 版のタグの間のコミットを見る
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

@@ -34,3 +34,4 @@
 | [0028](0028-npm-package-names.md) | npm のパッケージの名前 | 採用 |
 | [0029](0029-headless-png.md) | 画面を開かずに PNG を書き出す | 採用 |
 | [0030](0030-patch-releases-without-rc.md) | 安定版のパッチは、プレビュー版で先に出した修正だけを写し、rc を使わない | 採用 |
+| [0031](0031-fmea-plugin.md) | FMEA のプラグイン（書き方・契約に足すもの・段階） | 提案 |

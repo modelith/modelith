@@ -59,6 +59,9 @@ pub struct Edge {
     /// 終わりの端に書く文字（部品として持つ線の多重度と飾り。`[4] ordered`・`redefines w` など。8.2.3 の multiplicity・c-adornment）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_label: Option<String>,
+    /// 依存に付いた印（`#failureOf dependency …` なら `failureOf`）。プラグインと MCP にだけ渡し、図には使わない（ラベルに «印» として書く）。
+    #[serde(skip)]
+    pub meta: Option<String>,
 }
 
 /// 図に描くコメント（メモの記号。8.2.3.4 の comment と annotation：角を折った四角と、注釈する要素への破線）。

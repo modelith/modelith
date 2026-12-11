@@ -728,6 +728,7 @@ fn succession_lines(links: &[Link], events: &Events) -> Vec<Edge> {
             from_port: None,
             to_port: None,
             end_label: None,
+            meta: None,
         });
     }
     out

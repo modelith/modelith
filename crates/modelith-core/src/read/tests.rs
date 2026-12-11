@@ -221,6 +221,38 @@ fn element_gives_the_incoming_side_of_a_relation_and_the_type_of_a_usage() {
 }
 
 #[test]
+fn element_gives_the_metadata_of_a_dependency() {
+    // Arrange
+    let text = "package K {\n  metadata def failureOf;\n  part def Heater;\n  occurrence def Open;\n  #failureOf dependency from Open to Heater;\n}\n";
+    let files = one(text);
+    // Act
+    let heater = element(&files, "K::Heater").unwrap();
+    // Assert
+    let deps: Vec<(&str, RelationDirection, &str, Option<&str>)> = heater
+        .relations
+        .iter()
+        .filter(|r| r.kind == "dependency")
+        .map(|r| {
+            (
+                r.kind.as_str(),
+                r.direction,
+                r.other.as_str(),
+                r.metadata.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        deps,
+        [(
+            "dependency",
+            RelationDirection::Incoming,
+            "K::Open",
+            Some("failureOf")
+        )]
+    );
+}
+
+#[test]
 fn element_finds_relations_to_elements_of_other_files() {
     // Arrange
     let files = [

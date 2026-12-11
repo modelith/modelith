@@ -203,6 +203,7 @@ impl Builder<'_> {
                 from_port,
                 to_port,
                 end_label: None,
+                meta: None,
             });
         }
         add_pseudo(&mut nodes, &keys, def);

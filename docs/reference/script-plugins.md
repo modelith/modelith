@@ -75,7 +75,7 @@ CLI（`modelith check`）は TypeScript のプラグインを動かさない（�
 | 権限 | できること | 画面の言葉 |
 | --- | --- | --- |
 | （なし） | テキストを受け取る（`didChange` の `text`）・コマンドを受ける・知らせを出す | 追加の権限はありません |
-| `model:read` | `didChange` で解析したモデル（`ModelSnapshot`：要素・関係・範囲）を受け取り、`diagnostics` を出す | 解析したモデル（要素と関係）を受け取り、問題一覧に結果を出す |
+| `model:read` | `didChange` で解析したモデル（`ModelSnapshot`：要素・関係・範囲。要素には型と特殊化の相手 `supertypes`、属性に書いた値 `attributes`、依存の関係には前置メタデータの名前 `metadata` も入る）を受け取り、`diagnostics` を出す | 解析したモデル（要素と関係）を受け取り、問題一覧に結果を出す |
 | `edits:propose` | `proposeEdits` でテキストの変更を出す | モデルのテキストを変更する（変更は元に戻せます） |
 | `network` | 外部と通信する（`fetch`・`XMLHttpRequest`・`WebSocket`） | インターネットなど外部と通信する |
 | `storage` | プラグイン用の保存場所（`storageGet`・`storageSet`。下の「保存場所」） | このブラウザに、プラグイン用のデータを保存する |

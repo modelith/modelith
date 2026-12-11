@@ -90,6 +90,7 @@ impl Builder<'_> {
                 from_port: None,
                 to_port: None,
                 end_label: None,
+                meta: None,
             });
         }
         let mut seen: HashMap<String, usize> = HashMap::new();

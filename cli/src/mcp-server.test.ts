@@ -403,6 +403,19 @@ describe("MCP のサーバ：図を書き出す", () => {
     expect([image.type, image.mimeType]).toEqual(["image", "image/png"]);
     expect(Buffer.from(image.data, "base64").subarray(0, 8)).toEqual(Buffer.from("\x89PNG\r\n\x1a\n", "latin1"));
   });
+
+  it("F-AI-3: 倍率は、数（2）で渡しても、文字（\"2\"）と同じく受ける。範囲の外の数は、理由つきの失敗の文を返す（正常系・異常系）", async () => {
+    // Act
+    const asText = await client.callTool({ name: "export_diagram", arguments: { format: "png", file: "req.sysml", scale: "2" } });
+    const asNumber = await client.callTool({ name: "export_diagram", arguments: { format: "png", file: "req.sysml", scale: 2 } });
+    const outside = await client.callTool({ name: "export_diagram", arguments: { format: "png", file: "req.sysml", scale: 4 } });
+    // Assert
+    const info = (result: typeof asText) => (result.content as [{ text: string }])[0].text;
+    expect(asNumber.isError, info(asNumber)).not.toBe(true);
+    expect(JSON.parse(info(asNumber))).toEqual(JSON.parse(info(asText)));
+    expect(outside.isError).toBe(true);
+    expect(info(outside)).toContain("Use 1, 2 or 3.");
+  });
 });
 
 describe("callTool・parseResult", () => {

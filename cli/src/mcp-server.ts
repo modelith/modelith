@@ -34,14 +34,15 @@ export type ToolResult = {
  * 道具の引数の説明を、ライブラリの形（zod）にする。
  *
  * @param params 引数（名前 → 説明）
- * @returns 名前 → zod の型（どれも文字列。省ける引数は optional）
+ * @returns 名前 → zod の型（どれも文字列を渡す。数も受ける引数は、数を文字列にする。省ける引数は optional）
  * @example
  * inputShape({ file: { description: "…" } }).file.isOptional() // → true
+ * inputShape({ scale: { description: "…", numeric: true } }).scale.parse(2) // → "2"
  */
 function inputShape(params: Record<string, ToolParam>): Record<string, z.ZodType<string | undefined>> {
   return Object.fromEntries(
     Object.entries(params).map(([name, p]) => {
-      const text = z.string().describe(p.description);
+      const text = (p.numeric ? z.union([z.string(), z.number().transform(String)]) : z.string()).describe(p.description);
       return [name, p.required ? text : text.optional()];
     }),
   );

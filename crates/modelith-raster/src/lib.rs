@@ -5,13 +5,12 @@
 
 mod wasm;
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
 use resvg::tiny_skia::{Color, Pixmap, Transform};
 use resvg::usvg::fontdb::{Database, Family, Query, Source};
-use resvg::usvg::{Options, Tree};
+use resvg::usvg::{FontdbResolver, Options, Resolvers, Tree};
 use skrifa::{FontRef, MetadataProvider};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// 画像にできなかった理由。文は持たず、呼ぶ側が自分の言葉にする。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -226,8 +225,13 @@ pub fn render(
     {
         options.font_family = name.0.clone();
     }
-    options.fontdb = Arc::new(fonts.db.clone());
-    let tree = Tree::from_str(svg, &options).map_err(|_| RasterError::Svg)?;
+    let db = fonts.db.clone();
+    let font = FontdbResolver::new(move || db);
+    let resolvers = Resolvers {
+        font: &font,
+        ..Resolvers::default()
+    };
+    let tree = Tree::from_str(svg, &options, &resolvers).map_err(|_| RasterError::Svg)?;
     let size = tree
         .size()
         .to_int_size()

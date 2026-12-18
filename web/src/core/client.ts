@@ -1,6 +1,7 @@
 // 画面の側から見たコア（ADR-0016 §4）。テキストを変えるたびに版を 1 つ上げてコアに送り、
 // 返ってきた結果の版が今の版と同じときだけ使う。違えば捨てる（解析なら次の結果を待ち、編集なら適用しない）。
 
+import { t } from "../l10n";
 import { failedReply, projectReadProblem, type CoreReply, type CoreRequest, type CoreResponse, type ProjectFileText } from "./protocol";
 import type { Permission } from "../plugins/generated/protocol";
 import {
@@ -18,16 +19,17 @@ export interface CorePort {
 }
 
 /** 編集の返事が古かったときの断り（ADR-0014 の言葉）。 */
-export const STALE_EDIT = "テキストが変わったため、この操作はやめました。もう一度操作してください";
+export const STALE_EDIT = t("core-stale-edit");
 
 /** コアが止まった・返事をしないときに、待っていた図の操作に返す断りと、画面に出す知らせ（Q-7）。 */
-export const CORE_STOPPED = "図の操作をやめました。テキストはそのまま残っています";
+export const CORE_STOPPED = t("core-stopped");
 
 /** コアの返事を待つ期限（ミリ秒）。これを過ぎたら、コアは止まったと見なす（Q-7）。 */
 export const CORE_REPLY_TIMEOUT_MS = 10_000;
 
 /** 解析結果を受け取ったときの処理。findings はチェックルールの結果（プラグインが無ければ空）。 */
-export type AnalyzedListener = (version: number, P: ParseResult, M: Model, findings: RuleFinding[]) => void;
+/** 解析結果を受け取る処理。ms は、テキストを送ってから結果が届くまでの時間（ミリ秒。利用状況の解析の時間に使う。ADR-0026）。 */
+export type AnalyzedListener = (version: number, P: ParseResult, M: Model, findings: RuleFinding[], ms: number) => void;
 
 /** コアの受け口の設定。 */
 export interface CoreClientOptions {
@@ -35,6 +37,8 @@ export interface CoreClientOptions {
   timeoutMs?: number;
   /** コアが止まった（期限切れ・Worker のエラー・wasm の例外）ときに呼ぶ。待っていた依頼はすべて失敗にした後で呼ぶ */
   onDown?: (reason: string) => void;
+  /** 今の時刻（ミリ秒。既定は performance.now()。解析にかかった時間を測る） */
+  now?: () => number;
 }
 
 /** コアへの依頼（起動の `init` を除く）。 */
@@ -51,6 +55,9 @@ export class CoreClient {
   private sent: string | null = null;
   /** 送ったが、まだ解析の返事が来ていない版のテキスト。 */
   private readonly texts = new Map<number, string>();
+  /** 送ったテキストの版ごとの、送った時刻（解析にかかった時間を測る）。 */
+  private readonly sentAt = new Map<number, number>();
+  private readonly now: () => number;
   private nextId = 1;
   private readonly waiting = new Map<number, (r: EditResult | Refused) => void>();
   /** 設定ファイル（modelith.json）とプラグインの依頼のうち、返事を待っているもの（返事の JSON を受け取る）。 */
@@ -79,7 +86,7 @@ export class CoreClient {
    *
    * @param port コアとの通り道（Worker、またはテストでは同じスレッドの関数）
    * @param onAnalyzed 今の版の解析結果を受け取ったときに呼ぶ処理
-   * @param options 返事の期限と、コアが止まったときの処理
+   * @param options 返事の期限・コアが止まったときの処理・時計
    */
   constructor(
     port: CorePort,
@@ -88,6 +95,7 @@ export class CoreClient {
   ) {
     this.timeoutMs = options.timeoutMs ?? CORE_REPLY_TIMEOUT_MS;
     this.onDown = options.onDown ?? (() => {});
+    this.now = options.now ?? (() => performance.now());
     this.connect(port);
   }
 
@@ -256,6 +264,7 @@ export class CoreClient {
     this.sent = text;
     this.sentPath = this.focusPath;
     this.texts.set(this.version, text);
+    this.sentAt.set(this.version, this.now());
     if (this.port) this.post({ type: "didChange", version: this.version, text, path: this.focusPath }, `v${this.version}`, () => {});
     return this.version;
   }
@@ -325,7 +334,7 @@ export class CoreClient {
    * await c.updateProjectPlugin("{}", "jp.x", { op: "remove" })                // → { refused: "プロジェクトの設定（modelith.json）に、プラグイン「jp.x」がありません" }
    */
   async updateProjectPlugin(text: string, plugin: string, change: PluginChange): Promise<CreatedProjectFile | Refused> {
-    return parseText(await this.request((id) => ({ type: "updateProject", id, text, plugin, change })), "プロジェクトの設定を変更できませんでした");
+    return parseText(await this.request((id) => ({ type: "updateProject", id, text, plugin, change })), t("core-project-update-failed"));
   }
 
   /**
@@ -340,7 +349,7 @@ export class CoreClient {
    * await c.updateProjectLevel("{", "unsupported", null)   // → { refused: "プロジェクトの設定（modelith.json）にエラーがあるため、変更できません。…" }
    */
   async updateProjectLevel(text: string, kind: string, level: ProblemLevel | null): Promise<CreatedProjectFile | Refused> {
-    return parseText(await this.request((id) => ({ type: "updateLevel", id, text, kind, level: level ?? "" })), "プロジェクトの設定を変更できませんでした");
+    return parseText(await this.request((id) => ({ type: "updateLevel", id, text, kind, level: level ?? "" })), t("core-project-update-failed"));
   }
 
   /**
@@ -490,10 +499,10 @@ export class CoreClient {
    */
   private post(req: CoreRequest, key: string, fail: (reason: string) => void): void {
     if (!this.port) {
-      fail("図を読み込み直しています");
+      fail(t("core-reloading"));
       return;
     }
-    const timer = setTimeout(() => this.down(`${this.timeoutMs / 1000} 秒たっても返事がありません`), this.timeoutMs);
+    const timer = setTimeout(() => this.down(t("core-no-reply", { seconds: String(this.timeoutMs / 1000) })), this.timeoutMs);
     this.pending.set(key, { timer, fail });
     this.port.post(req);
   }
@@ -552,11 +561,13 @@ export class CoreClient {
     if (res.type === "analyzed") {
       this.settle(`v${res.version}`);
       const text = this.texts.get(res.version);
+      const ms = this.now() - (this.sentAt.get(res.version) ?? this.now());
       for (const v of this.texts.keys()) if (v <= res.version) this.texts.delete(v);
+      for (const v of this.sentAt.keys()) if (v <= res.version) this.sentAt.delete(v);
       // 古い版の結果は捨てて、次の結果を待つ
       if (res.version !== this.version || text === undefined) return;
       const { P, M, findings } = fromAnalysis(res.json, text);
-      this.onAnalyzed(res.version, P, M, findings);
+      this.onAnalyzed(res.version, P, M, findings, ms);
       return;
     }
     this.settle(`r${res.id}`);
@@ -589,7 +600,7 @@ function parseEdited(json: string): EditResult | Refused {
   try {
     return JSON.parse(json) as EditResult | Refused;
   } catch (e) {
-    return { refused: `操作できませんでした。テキストはそのまま残っています（${e instanceof Error ? e.message : String(e)}）` };
+    return { refused: t("core-edit-failed-kept", { reason: e instanceof Error ? e.message : String(e) }) };
   }
 }
 
@@ -607,7 +618,7 @@ function parseProjectResult(json: string): ProjectFileResult {
   try {
     const r = JSON.parse(json) as Partial<ProjectFileResult> & { error?: string };
     if (Array.isArray(r.problems) && r.project !== undefined) return { project: r.project, problems: r.problems };
-    return { project: null, problems: [projectReadProblem(r.error ?? "コアの返事の形が違います")] };
+    return { project: null, problems: [projectReadProblem(r.error ?? t("core-bad-reply"))] };
   } catch (e) {
     return { project: null, problems: [projectReadProblem(e instanceof Error ? e.message : String(e))] };
   }
@@ -624,7 +635,7 @@ function parseProjectResult(json: string): ProjectFileResult {
  * parseCreated("{")                  // → { refused: "プロジェクトの設定ファイルを作成できませんでした（…）" }
  */
 function parseCreated(json: string): CreatedProjectFile | Refused {
-  return parseText(json, "プロジェクトの設定ファイルを作成できませんでした");
+  return parseText(json, t("core-project-create-failed"));
 }
 
 /**
@@ -643,9 +654,9 @@ function parseText(json: string, failure: string): CreatedProjectFile | Refused 
     const r = JSON.parse(json) as Partial<CreatedProjectFile & Refused>;
     if (typeof r.text === "string") return { text: r.text };
     if (typeof r.refused === "string") return { refused: r.refused };
-    return { refused: `${failure}（コアの返事の形が違います）` };
+    return { refused: t("core-failure-with-reason", { failure, reason: t("core-bad-reply") }) };
   } catch (e) {
-    return { refused: `${failure}（${e instanceof Error ? e.message : String(e)}）` };
+    return { refused: t("core-failure-with-reason", { failure, reason: e instanceof Error ? e.message : String(e) }) };
   }
 }
 
@@ -663,9 +674,9 @@ function parsePlugins(json: string): PluginsResult {
   try {
     const r = JSON.parse(json) as Partial<PluginsResult>;
     if (Array.isArray(r.plugins)) return { plugins: r.plugins };
-    return { plugins: [], error: r.error ?? "プラグインを読み込めませんでした（コアの返事の形が違います）" };
+    return { plugins: [], error: r.error ?? t("core-failure-with-reason", { failure: t("core-plugins-load-failed"), reason: t("core-bad-reply") }) };
   } catch (e) {
-    return { plugins: [], error: `プラグインを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）` };
+    return { plugins: [], error: t("core-failure-with-reason", { failure: t("core-plugins-load-failed"), reason: e instanceof Error ? e.message : String(e) }) };
   }
 }
 
@@ -684,9 +695,9 @@ function parseDescribed(json: string): DescribedPlugin | Refused {
     const r = JSON.parse(json) as Partial<DescribedPlugin & Refused>;
     if (r.plugin && typeof r.plugin.id === "string") return { plugin: r.plugin };
     if (typeof r.refused === "string") return { refused: r.refused };
-    return { refused: "プラグインを読み込めませんでした（コアの返事の形が違います）" };
+    return { refused: t("core-failure-with-reason", { failure: t("core-plugins-load-failed"), reason: t("core-bad-reply") }) };
   } catch (e) {
-    return { refused: `プラグインを読み込めませんでした（${e instanceof Error ? e.message : String(e)}）` };
+    return { refused: t("core-failure-with-reason", { failure: t("core-plugins-load-failed"), reason: e instanceof Error ? e.message : String(e) }) };
   }
 }
 
@@ -726,9 +737,9 @@ function parseChecked(json: string): CheckedPluginMessage | Refused {
     const r = JSON.parse(json) as Partial<CheckedPluginMessage & Refused>;
     if (r.message && typeof r.message.type === "string") return { message: r.message, edits: r.edits, diagnostics: r.diagnostics };
     if (typeof r.refused === "string") return { refused: r.refused };
-    return { refused: "メッセージを確かめられませんでした（コアの返事の形が違います）" };
+    return { refused: t("core-failure-with-reason", { failure: t("core-message-check-failed"), reason: t("core-bad-reply") }) };
   } catch (e) {
-    return { refused: `メッセージを確かめられませんでした（${e instanceof Error ? e.message : String(e)}）` };
+    return { refused: t("core-failure-with-reason", { failure: t("core-message-check-failed"), reason: e instanceof Error ? e.message : String(e) }) };
   }
 }
 
@@ -749,9 +760,9 @@ export function workerPort(worker: Worker): CorePort {
     listenFailure: (fn) => {
       worker.addEventListener("error", (ev) => {
         ev.preventDefault();
-        fn(ev.message || "コアの Worker でエラーが起きました");
+        fn(ev.message || t("core-worker-error"));
       });
-      worker.addEventListener("messageerror", () => fn("コアの Worker からの返事を読めませんでした"));
+      worker.addEventListener("messageerror", () => fn(t("core-worker-unreadable")));
     },
   };
 }
@@ -777,7 +788,7 @@ export function initWorker(worker: Worker, wasmUrl: string): Promise<CorePort> {
       worker.removeEventListener("message", first);
     };
     worker.addEventListener("message", first);
-    worker.addEventListener("error", (ev) => reject(new Error(ev.message || "コアの Worker を起動できませんでした")), { once: true });
+    worker.addEventListener("error", (ev) => reject(new Error(ev.message || t("core-worker-start-failed"))), { once: true });
     port.post({ type: "init", wasmUrl });
   });
 }
@@ -789,7 +800,7 @@ export function initWorker(worker: Worker, wasmUrl: string): Promise<CorePort> {
  * @param worker コアを動かす Worker（worker.ts を読み込んだもの）
  * @param wasmUrl コアの wasm の URL
  * @param onAnalyzed 今の版の解析結果を受け取ったときに呼ぶ処理
- * @param options 返事の期限と、コアが止まったときの処理
+ * @param options 返事の期限・コアが止まったときの処理・時計
  * @returns Worker が `ready` を返したら、受け口（CoreClient）で解決する Promise。
  *   wasm を読み込めない（`failed`）・Worker を起動できないときは Error で拒否する（起動の失敗として画面に出す）
  * @example

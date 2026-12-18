@@ -34,7 +34,9 @@ Modelith が SysML v2 仕様のどこに対応し、どこが未対応かを示�
 
 「予定」の列は、対応するリリース（[リリース計画](../development/release-plan.md) の「SysML v2 の文法への対応」）。— は予定の無いもの。
 
-件数：テキスト記法（2 章）119 項目のうち ○ 101・△ 13・× 5・⚠ 0。
+件数：テキスト記法（2 章）120 項目のうち ○ 105・△ 11・× 4・⚠ 0。
+
+0.3.0-alpha.1 の後で、名前を持たない文の本体（`satisfy R by x { … }`・`flow … { … }`・`first a then b { … }`・`transition … { … }` など）に書いた説明・メタデータが、外側の要素のものとして読まれていたのを直した（誤った表示だったので、表に 1 行足して × にした。記録はまだしない）。複数の型（`part x : A, B;`）を、すべて型として読むようにした。列挙の定義の本体のキーワードの無い列挙値（`b = 3;`）を、定義の式ではなく列挙値として読み、値を書いた列挙値もフェーズの並びに数え、列挙の定義の区画に列挙値を書くようにした。絞り込み付きの `import`（`import Q::*[@F];`）と package の直下の `filter` を読み、取り込む名前を絞り込むようにした（それまでは、条件を読まずにすべて取り込んでいた）。値の式の文法を確かめ、壊れた式を構文エラーとして知らせるようにした（それまでは、括弧の釣り合いだけを見ていた）。
 
 0.2.0-alpha.3 で、`assert constraint`・`assert not` の否定を記録して持ち主の区画に書き、`objective` を検証・解析の区画に書き、型の無い検証・解析の使用の中の `verify` も線にした（Rust のコアと一般ビュー。8.2.3.20〜24）。それまでは ○ 98・△ 16・× 5 だった。
 
@@ -99,6 +101,7 @@ alpha.7 の 2 回目の更新で、`case`・`actor`・`include use case`・`enum
 | `comment … about` | Comment | ○ | | `comment c about A, B /* … */`・`comment /* … */`・`comment c locale "ja" /* … */` を種類 `comment` の要素として読み、本文（各行の頭の `*` を除く）と注釈する相手（`about` が無ければ持ち主）を残す。要素を選ぶとインスペクタに「メモ」として本文を出し、一般ビューでは、相手が図にあれば角を折った四角と矢印の無い破線で描く（8.2.3.4 の comment-node・annotation-link。名前があれば «comment» と名前も書く）。メモを図から削除するとコメントが消える。名前のあるメモはツリーにも出る。見つからない相手は「見つかりません」と示す。キーワードの無い `/* … */` は、BNF では持ち主を注釈する Comment だが、テキストの注記として使われることが多いので、これまでどおり要素にしない |
 | `rep … language` | TextualRepresentation | ○ | | 名前・言語の名前・本文（字下げを保つ）を持ち主の要素に残し、要素を選ぶとインスペクタに「別の言語での表し方（言語）」として出す。`rep` の無い `language "x" /* … */` も同じ。図の記号（8.2.3.4 の textual-representation-node）は描かない。ファイルの直下の表し方は持ち主が無いので捨てる |
 | 関係の本体の `doc`（`dependency … { doc /* … */ }`・`alias … { doc … }`） | × | 0.3.0 | 関係の本体を読まず、中の `doc`・`comment`・メタデータを記録しない（外側の package のものにはしない） |
+| 名前を持たない文の本体の注釈（`satisfy R by x { doc /* … */ @M; }`・`flow … { doc … }`・`first a then b { … }`・`transition … { … }`） | × | 0.3.0 | 注釈はその文のもの（AnnotatingMember、8.2.2.4）。記録はしないが、外側の要素の説明・メタデータ・別の言語での表し方・コメントにはしない。`about` で相手を書いた注釈は相手に付ける。本体の中の宣言と式は、これまでどおり読む |
 
 ### 2.3 パッケージ（8.2.2.5）
 
@@ -107,9 +110,9 @@ alpha.7 の 2 回目の更新で、`case`・`actor`・`include use case`・`enum
 | `package`（入れ子を含む） | Package | ○ | | ツリーに出る。図のノードにはならない。作成した図（view）で package そのものを expose すると、名前を書いた枠（フォルダの形、8.2.3.5）として描き、中の要素を枠の中に示す（F-VIEW-9） |
 | `standard library package`・`library package` | LibraryPackage | △ | — | package として取り込む。ライブラリ・標準の印は記録しない |
 | `import Q::A` / `::*` / `::**` / `all` | Import 系 | △ | 0.2.0 | 名前の解決に使う（8.2.2.5、ADR-0021）。フォルダを開いているときは、フォルダの中のほかのファイルも 1 つのモデルとして読む。`private` の要素は取り込まず、取り込んだ名前空間の `public` の `import` は 1 段だけたどる。`all`（private も取り込む）は区別しない。同じファイルの中では、これまでどおり型の名前をファイル全体から単純名で探す（`import` の無い別の package の型も見つかる） |
-| `import Q::*[@F]` | FilterPackage | × | 0.3.0 | |
+| `import Q::*[@F]` | FilterPackage | ○ | | 絞り込みに合う要素だけを取り込む（7.5.4）。`[…][…]` と続けたときは、すべてに合うものだけ。`::**` は、合わない入れ物の中もたどる。式は、ビューの `filter` と同じ（`@メタクラス`・`@メタデータ`・`istype`・`hastype` と `and`・`or`・`xor`・`not`・括弧）。値の比較を含む式は、知らせたうえで絞り込まずに取り込む（0.5.0 以降、式の評価と一緒に）。ファイルが 1 つのときは、名前をファイル全体から探すので、絞り込みは効かない（ADR-0021） |
 | `alias B for A` | AliasMember | △ | 0.2.0 | 同じファイルの別名は、指す先として解決する（型付け・関係の相手・expose。別名の別名も）。他のファイルの別名は解決しない |
-| `filter @X;`（package 直下） | ElementFilterMember | × | 0.3.0 | 黙って捨てる |
+| `filter @X;`（package 直下） | ElementFilterMember | ○ | | その package の `import` を絞り込む（`package F { import Q::*; filter @X; }` は `import Q::*[@X];` と同じ。7.5.4）。扱える式と、扱えない式の知らせ方は、上の行と同じ |
 | `private` / `public` / `protected` | VisibilityIndicator | ○ | — | `private`・`protected` の要素と `private import` で取り込んだ名前は、ほかのファイルの `import` で取り込ませない（ADR-0021） |
 | package の無いファイルの直下の使用 | RootNamespace | △ | — | ツリーには出るが、図には描かない |
 
@@ -118,7 +121,7 @@ alpha.7 の 2 回目の更新で、`case`・`actor`・`include use case`・`enum
 | 要素 | BNF | 対応 | 予定 | 根拠・備考 |
 | --- | --- | --- | --- | --- |
 | 型付け `: A` | FeatureTyping | ○ | | |
-| 複数の型 `: A, B` | FeatureTyping | △ | 0.3.0 | 先頭の 1 つだけを型にする |
+| 複数の型 `: A, B` | FeatureTyping | ○ | | すべての型を読む。型ごとに型付けの線（定義の中の部品は「部品として持つ」線）を引き、見つからない型は 1 つめと同じく知らせる。図のタイトルとツリーには `x : A, B` と書く。部品の中身をたどる・内部ブロック図・ポートの型などは、1 つめの型で行う |
 | `typed by` / `defined by` | TypedBy | ○ | | `defined by A`・`typed by A` は `: A` と同じく型になる（`typed by` は KerML の TYPED_BY。SysML の BNF ではメタデータの使用の宣言にだけ出るが、どこでも同じに読む） |
 | 定義の特殊化 `:> A` | SubclassificationPart | ○ | | `:> A, B` の相手をすべて記録し、両方が図の要素なら特殊化の線（実線と白抜きの三角、8.2.3 の subclassification）にする。先頭の相手はこれまでどおり型にもなる。見つからない相手（標準ライブラリなど）は知らせない。線を削除すると、その相手だけが消える |
 | `specializes` | 同上 | ○ | | `:>` と同じ |
@@ -130,7 +133,7 @@ alpha.7 の 2 回目の更新で、`case`・`actor`・`include use case`・`enum
 | `:=` / `default` | FeatureValue | ○ | | `=`（束縛）・`:=`（初期値、isInitial）・`default`・`default =`・`default :=`（既定値、isDefault）を区別して記録し、区画に書いたとおり（`m := 10`・`m default 10`）書く。図からの名前の変更でも書き方は変わらない（値を書き換える図の操作は無い） |
 | `abstract`・`ref`・`derived`・`end`・`in`・`out`・`inout` など | Prefix 系 | ○ | | 記録する |
 | `ref r : A;`・型の無い `ref r;` | ReferenceUsage | ○ | | 型の無い `ref r;` も参照の使用にする。特殊化の相手・多重度・値も記録し、区画の属性の行に書く（型も値も無ければ名前だけ） |
-| キーワードの無い特性 `x : Real;`・`y :> x;`・`z : Real = 3;` | DefaultReferenceUsage | ○ | | `ref s : A;` と同じく参照の使用にする（区画の属性の行）。要求・制約の式にはしない。列挙の定義の本体の `a = 1;` と `return r : R;` はこれまでどおり |
+| キーワードの無い特性 `x : Real;`・`y :> x;`・`z : Real = 3;` | DefaultReferenceUsage | ○ | | `ref s : A;` と同じく参照の使用にする（区画の属性の行）。要求・制約の式にはしない。列挙の定義の本体の `a = 1;` は列挙値（下の 2.5）。`return r : R;` はこれまでどおり |
 | `crosses`・`=>` | OwnedCrossFeatureMember | ○ | | 値にせず、交差の相手として記録し、部品の線の端（`crosses q.r`）と区画の行（`w : A => q.r`）に書く。インスペクタには出さない。`end` の特性の形は未確認 |
 | `constant`・`variant` | UsagePrefix 等 | ○ | | 後ろの宣言をそのまま読み、`constant`・`variant` を修飾として記録する。`variant a;`（VariantReference）は種類 `variant` の要素になる。`variation part def V { variant part a; }` も読む（バリアントの意味は持たない） |
 
@@ -139,8 +142,8 @@ alpha.7 の 2 回目の更新で、`case`・`actor`・`include use case`・`enum
 | 要素 | 対応 | 予定 | 根拠・備考 |
 | --- | --- | --- | --- |
 | `attribute def` / `attribute` | ○ | | |
-| `enum def`・列挙値 | ○ | | 列挙値はフェーズにも使う |
-| 値付きの列挙値 `enum b = 3;` | △ | 0.3.0 | 列挙値として読むが、値は記録しない |
+| `enum def`・列挙値 | ○ | | 列挙値はフェーズにも使う。列挙の定義の区画に、列挙値を書いた順に並べる（8.2.3.8） |
+| 値付きの列挙値 `enum b = 3;`・キーワードの無い `b = 3;`・`b : T;` | ○ | | 列挙値として読み、値と型を記録する（EnumeratedValue = 'enum'? Usage、8.2.2.8）。名前だけの列挙値と同じ並びに入れ（フェーズにも使う）、列挙の定義の区画に、書いた順に `b = 3` と書く（8.2.3.8 の enums-compartment） |
 | `enum` の使用 `enum e : E;` | ○ | | 種類 `enum` の要素になる。`enum def` の中の `enum a;` はこれまでどおり列挙値 |
 | `occurrence def` / `occurrence` | ○ | | シーケンス図の文脈 |
 | `individual` | ○ | | 修飾として記録し（isIndividual）、図の見出しを «individual part def» のように書く。種類のキーワードの無い `individual def E;`・`individual e : E;`（IndividualDefinition・IndividualUsage）は `occurrence def`・`occurrence` として読む（以前は、定義を「まだ扱えない」と知らせ、使用を型付きのパラメータと取り違えていた） |
@@ -245,8 +248,8 @@ alpha.7 の 2 回目の更新で、`case`・`actor`・`include use case`・`enum
 
 | 要素 | 対応 | 予定 | 根拠・備考 |
 | --- | --- | --- | --- |
-| 式・単位 `1500 [kg]` | △ | 0.3.0（構文）・0.5.0 以降（評価と単位） | 文字列として保持するだけ |
-| 本体付きの式 `a.b->collect{ in i; i*2 }` | △ | 0.3.0（構文） | `xs.{ … }`・`xs.?{ … }` も含め、対応する `}` までを式の文字列として持つ（評価しない） |
+| 式・単位 `1500 [kg]` | △ | 0.5.0 以降（評価と単位） | 文字列として保持する。値の式（`= 式`・`:= 式`・`default 式`）・本体の式（`constraint def C { v > 10 }`・`calc def` の結果の式・`require constraint { … }`）・絞り込みの式（`filter 式;`）・アクションと遷移の式（`if`・`while`・`until` の条件、`for` の値、ガード、`send`・`assign`・`terminate` の引数）は、文法（KerML 8.2.5.8）に合わない所を構文エラーとして知らせる（演算子の後に値が無い・値の間に演算子が無い・カンマの前後に値が無い・`if` の式に `?`・`else` が無い・`.`・`->` の後に名前が無い）。遷移の効果（`do …`）と、宣言の途中に書いた式は、まだ括弧の釣り合いしか確かめない。評価と、式の中の名前の確かめはしない |
+| 本体付きの式 `a.b->collect{ in i; i*2 }` | △ | 0.5.0 以降（評価） | `xs.{ … }`・`xs.?{ … }` も含め、対応する `}` までを式の文字列として持つ（評価しない）。値の式・本体の式・絞り込みの式では、本体の外側を上の行と同じく確かめる（本体の中は確かめない） |
 | 特徴量の連鎖 `a.b.v` | ○ | | 各段を、前の段の本体・型の定義（とその一般の定義）・部分集合や再定義の相手の中から探す（FeatureChain、8.2.2.6）。接続・フロー・結び付け・メッセージの端の 3 段目から先（`a.b.c.p`）も確かめ、見つからない段は「「a.b.x」の「x」が見つかりません」と示す。型の無い要素とファイルの外の型の中は確かめない。内部ブロック図では、どの深さの部品の中の部品にもつなぐ |
 | KerML のキーワード（`classifier`・`class`・`struct`・`feature`・`datatype`・`function` など） | × | 0.4.0 | KerML の文法は読まない。`classifier`・`function`・`struct`・`feature` などの宣言は、本体ごと「まだ扱えない」と知らせ、中身を外の package の要素にしない。`.kerml` ファイルは開けるが、中身は読めない |
 

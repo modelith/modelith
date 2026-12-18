@@ -51,18 +51,53 @@ export const isVersion = (v: string): boolean => /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)
 export const isPrerelease = (v: string): boolean => v.includes("-");
 
 /**
+ * パッチの版（`X.Y.Z` で Z が 1 以上）か。パッチは不具合の修正だけを、段階を付けずに出す（ADR-0030）。
+ *
+ * @param v 版（`isVersion` が true になる形）
+ * @returns PATCH の数が 1 以上なら true（段階の有無は問わない）
+ * @example
+ * isPatch("0.2.1")      // → true
+ * isPatch("0.2.1-rc.1") // → true（段階が付いていても、パッチの番号）
+ * isPatch("0.3.0")      // → false
+ */
+export const isPatch = (v: string): boolean => /^\d+\.\d+\.[1-9]\d*(-|$)/.test(v);
+
+/** パッチに書いてよい変更の節（ADR-0030。機能の追加と改善は次の版で出す）。 */
+export const PATCH_SECTIONS = ["## 不具合の修正", "## その他"] as const;
+
+/**
+ * 版の決まり（ADR-0030）に合わない点を返す。パッチには段階（alpha・beta・rc）を付けない。
+ *
+ * @param version 調べる版（`isVersion` が true になる形）
+ * @returns 直すべきこと（画面にそのまま出す文）。合っていれば空
+ * @example
+ * versionProblems("0.2.1")      // → []
+ * versionProblems("0.3.0-rc.1") // → []
+ * versionProblems("0.2.1-rc.1") // → ["パッチ（0.2.1）には rc などの段階を付けず、0.2.1 として出してください（ADR-0030）"]
+ */
+export function versionProblems(version: string): string[] {
+  if (!isPatch(version) || !isPrerelease(version)) return [];
+  const base = version.slice(0, version.indexOf("-"));
+  return [`パッチ（${base}）には rc などの段階を付けず、${base} として出してください（ADR-0030）`];
+}
+
+/**
  * 新しい版のリリースノートのひな形を作る。書き手が埋める箇所には「（ここに書く）」を入れる。
  *
  * @param version 出す版
  * @param previous 直前の版。あれば「## <前の版> をお使いの方へ」の節を入れる
- * @returns 見出し・要約・変更の種類ごとの節（4 つすべて。使わない節は書き手が消す）・（前の版の節）・決まった部分（FOOTER）を並べた Markdown
+ * @returns 見出し・要約・変更の種類ごとの節（使わない節は書き手が消す）・（前の版の節）・決まった部分（FOOTER）を並べた Markdown。
+ *   節は 4 つすべて。パッチ（`isPatch`）だけは「不具合の修正」と「その他」の 2 つ
  * @example
  * skeleton("0.1.0-alpha.4", "0.1.0-alpha.3")
  * // → "# Modelith 0.1.0-alpha.4\n\n（ここに書く）\n\n## 新しい機能\n\n- （ここに書く）：（ここに書く）\n\n## 改善\n…## 0.1.0-alpha.3 をお使いの方へ\n…" + FOOTER
+ * skeleton("0.2.1", "0.2.0")
+ * // → "# Modelith 0.2.1\n\n（ここに書く）\n\n## 不具合の修正\n…## その他\n…## 0.2.0 をお使いの方へ\n…" + FOOTER
  */
 export function skeleton(version: string, previous?: string): string {
   const upgrade = previous ? `## ${previous} をお使いの方へ\n\n- ${TODO}\n\n` : "";
-  const changes = CHANGE_SECTIONS.map((h) => `${h}\n\n- ${TODO}：${TODO}\n\n`).join("");
+  const sections = isPatch(version) ? PATCH_SECTIONS : CHANGE_SECTIONS;
+  const changes = sections.map((h) => `${h}\n\n- ${TODO}：${TODO}\n\n`).join("");
   return `# Modelith ${version}\n\n${TODO}\n\n${changes}${upgrade}${FOOTER}`;
 }
 
@@ -70,6 +105,7 @@ export function skeleton(version: string, previous?: string): string {
  * リリースノートの形を確かめ、問題を返す（空なら合格）。
  * 1 行目が `# Modelith <版>`、次に要約の段落、変更の種類ごとの節（新しい機能・改善・不具合の修正・その他。この順で 1 つ以上、それぞれ箇条書き）、
  * 任意で `## <前の版> をお使いの方へ`、最後に決まった部分。
+ * パッチ（`isPatch`）は、段階を付けず、変更の節は「不具合の修正」と「その他」だけ（ADR-0030）。
  *
  * @param version ノートの版（1 行目と比べる）
  * @param text ノートの全文（改行は LF でも CRLF でもよい）
@@ -82,6 +118,7 @@ export function validate(version: string, text: string): string[] {
   const problems: string[] = [];
   const body = text.replace(/\r\n/g, "\n");
   const lines = body.split("\n");
+  problems.push(...versionProblems(version));
   if (lines[0] !== `# Modelith ${version}`) problems.push(`1 行目は「# Modelith ${version}」にしてください`);
   const firstSection = lines.findIndex((l) => l.startsWith("## "));
   const summary = lines.slice(1, firstSection < 0 ? undefined : firstSection).join("\n").trim();
@@ -96,6 +133,10 @@ export function validate(version: string, text: string): string[] {
   if (extra.length) problems.push(`決まっていない節があります：${extra.join("、")}（使えるのは${allowed}）`);
   const changes = own.filter(isChange);
   if (!changes.length) problems.push(`要約の次に、変更の節（${CHANGE_SECTIONS.map((h) => `「${h}」`).join("")}のどれか）を 1 つ以上書いてください`);
+  const notForPatch = isPatch(version) ? changes.filter((h) => !(PATCH_SECTIONS as readonly string[]).includes(h)) : [];
+  if (notForPatch.length) {
+    problems.push(`パッチには不具合の修正だけを入れます。${notForPatch.join("、")}は次の版で出してください（ADR-0030）`);
+  }
   const known = own.filter((h) => isChange(h) || isUpgrade(h));
   const rank = (h: string): number => (isChange(h) ? (CHANGE_SECTIONS as readonly string[]).indexOf(h) : CHANGE_SECTIONS.length);
   if (known.some((h, i) => i > 0 && rank(h) <= rank(known[i - 1] ?? ""))) {

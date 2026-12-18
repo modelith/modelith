@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": "ミューテーションテスト（docs/development/testing.md の「テストの質と速さを測る」）。npm run mutation で動かす。コアは Rust の wasm なので、ここでは web の TypeScript だけを変える。テストは Vitest（単体・結合）だけで、e2e は動かさない",
+  "testRunner": "vitest",
+  "mutate": [
+    "src/**/*.ts",
+    "tools/**/*.ts",
+    "!**/*.test.ts",
+    "!**/*.d.ts",
+    "!src/core/wasm/**",
+    "!src/core/testing/**",
+    "!src/l10n/setup.ts"
+  ],
+  "coverageAnalysis": "perTest",
+  "inPlace": true,
+  "tsconfigFile": "stryker-no-tsconfig.json",
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/index.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": null
+  },
+  "ignoreStatic": true
+}

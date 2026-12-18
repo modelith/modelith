@@ -1,14 +1,17 @@
 // Modelith の起動。各モジュールのイベントを登録し、前回の続き（無ければ公開サンプル）を読み込む。
+// 辞書は、文言を使うほかのモジュールより先に入れる（ADR-0027）
+import "./l10n/setup";
+import { t } from "./l10n";
 import "@fontsource/ibm-plex-sans-jp/400.css";
 import "@fontsource/ibm-plex-sans-jp/500.css";
 import "@fontsource/ibm-plex-sans-jp/700.css";
 import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "./style.css";
-import SAMPLE from "./samples/electric-kettle.sysml?raw";
-import SAMPLE_LAYOUT from "./samples/electric-kettle.layout.json?raw";
+import { START_SAMPLE, sampleChoices } from "./app/sample-catalog";
 import { initCanvas, fit } from "./app/canvas";
 import { stageLabel } from "./app/stage";
+import { bugReportUrl } from "./app/bug-report";
 import { initCtxMenu } from "./app/ctxmenu";
 import { initDiagramList } from "./app/diagram-list";
 import { $, isFormField, store } from "./app/dom";
@@ -33,8 +36,10 @@ import { S } from "./app/state";
 import { DEFS } from "./render/svg";
 import { attachCore, coreHooks, onAnalyzed, relayout, settled, toast } from "./app/sync";
 import { installUnexpectedErrorHandlers } from "./app/unexpected";
+import { countWasmLoadFailure, initUsage, usage } from "./app/usage";
 import { CC } from "./app/views";
 import { superviseCore } from "./core";
+import type { AnalyzedListener } from "./core/client";
 import CoreWorker from "./core/worker?worker";
 import CORE_WASM from "./core/wasm/modelith_core_bg.wasm?url";
 
@@ -42,7 +47,7 @@ const EDGE_KEY = "modelith-edgestyle";
 
 // 予期しない例外（捕まえていない例外・結果を待たない処理の失敗）の受け口は、ここに 1 つだけ置く（Q-7）。
 // 黙って止まらずにトーストで知らせ、詳しい内容はコンソールに残す
-installUnexpectedErrorHandlers(window, toast, (detail) => console.error("予期しない問題:", detail));
+installUnexpectedErrorHandlers(window, toast, (detail) => console.error("unexpected problem:", detail));
 
 /**
  * 線の描き方を切り替え、図のツールバーのボタンの文言と、表示のメニューの「線の形」の ✓ を合わせ、
@@ -52,7 +57,7 @@ installUnexpectedErrorHandlers(window, toast, (detail) => console.error("予期�
  */
 function setEdgeStyle(s: "ortho" | "curve"): void {
   S.edgeStyle = s;
-  $("#btnEdge").textContent = s === "curve" ? "線：曲線" : "線：直角";
+  $("#btnEdge").textContent = s === "curve" ? t("shell-edge-toggle-curve") : t("shell-edge-toggle-ortho");
   $("#menuEdgeOrtho").setAttribute("aria-pressed", String(s === "ortho"));
   $("#menuEdgeCurve").setAttribute("aria-pressed", String(s === "curve"));
   store.set(EDGE_KEY, s);
@@ -79,12 +84,14 @@ function initMenus(): void {
   badge.hidden = !stage;
   if (stage) {
     badge.textContent = stage.badge;
-    badge.title = `${stage.note}です。保存形式や操作は予告なく変わります`;
+    badge.title = t("shell-stage-hint", { note: stage.note });
   }
-  $("#stageNote").textContent = stage ? `（${stage.note}）` : "";
+  $("#stageNote").textContent = stage ? t("shell-stage-note", { note: stage.note }) : "";
   $("#appCopyright").textContent = __APP_COPYRIGHT__;
   // AGPL §13：動いている版のソースを指す
   if (__APP_COMMIT__) $<HTMLAnchorElement>("#sourceLink").href = `https://github.com/modelith/modelith/tree/${__APP_COMMIT__}`;
+  // 不具合の報告の下書きに、版と環境を書き込む（F-TEL-2）。開くだけで、送るのは利用者が GitHub で送ったとき
+  $<HTMLAnchorElement>("#bugReportLink").href = bugReportUrl(__APP_VERSION__, __APP_COMMIT__, navigator.userAgent);
   // ライセンスの中身（AGPL-3.0・プラグイン例外・無保証）は、動いている版の GitHub のライセンスの節で読んでもらう
   if (__APP_COMMIT__) $<HTMLAnchorElement>("#licenseLink").href = `https://github.com/modelith/modelith/blob/${__APP_COMMIT__}/README.md#license`;
 }
@@ -108,7 +115,7 @@ function chooseEdgeStyle(s: "ortho" | "curve"): void {
 function relayoutView(): void {
   relayout();
   fit();
-  toast("このビューを並べ直しました");
+  toast(t("shell-layout-done"));
 }
 
 /** 全体図（ミニマップ）の表示を切り替え、設定を保存する（図の右下の「全体図」と、表示のメニューの「全体図」）。 */
@@ -225,13 +232,38 @@ document.addEventListener("input", (ev) => {
 // 解析と図の操作に使う Rust のコア（wasm）を Worker で動かし、使える状態になってから画面を組み立てる（ADR-0015・ADR-0016）。
 // コアが止まった・返事をしないときは作り直す（Q-7）。待つ間に読み込みの始まったフォントも待ち、図を画面に合わせる計算を毎回同じ文字の幅で行う。
 // 待つ間は「読み込み中…」（index.html の #loading）を示し、時間がかかれば案内に切り替えて待ち続ける（Q-5）
+// コアを作り直した回数を、利用状況に数える（ADR-0026）
+const countedHooks: typeof coreHooks = {
+  ...coreHooks,
+  onDown: (...args) => {
+    usage().count("workerRestarts");
+    coreHooks.onDown(...args);
+  },
+};
+/**
+ * 解析結果を画面に反映し、解析の時間（テキストの大きさの区分ごと）と、チェックの結果の問題の数を、利用状況に数える（ADR-0026）。
+ *
+ * @param version 解析したテキストの版
+ * @param P 解析結果
+ * @param M 解析結果から組み立てたモデル
+ * @param findings チェックルールの結果
+ * @param ms テキストを送ってから結果が届くまでの時間（ミリ秒）
+ * @example
+ * countedAnalyzed(3, P, M, [], 40) // → 画面を描き直し、「10 KB 未満・100 ミリ秒未満」とチェックの回数が 1 増える
+ */
+const countedAnalyzed: AnalyzedListener = (version, P, M, findings, ms) => {
+  onAnalyzed(version, P, M, findings, ms);
+  usage().parseTime(S.text.length, ms);
+  usage().check(M.problems.length + findings.length);
+};
 const loaded = watchLoading(loadingView(document.querySelector<HTMLElement>("#loading")));
 try {
-  const [core] = await Promise.all([superviseCore(() => new CoreWorker(), new URL(CORE_WASM, location.href).href, onAnalyzed, coreHooks), document.fonts.ready]);
+  const [core] = await Promise.all([superviseCore(() => new CoreWorker(), new URL(CORE_WASM, location.href).href, countedAnalyzed, countedHooks), document.fonts.ready]);
   loaded();
   attachCore(core);
 } catch (e) {
   loaded();
+  countWasmLoadFailure();
   showStartupBox(startupErrorHtml(e));
   // 続きの組み立てはしない（解析できないまま画面を組み立てると、壊れた状態で操作できてしまう）
   await new Promise<never>(() => {});
@@ -263,13 +295,15 @@ try {
   initLevelsDialog();
   initMenus();
   initToolbar();
-  await initFiles({ name: "electric-kettle.sysml", text: SAMPLE, layout: SAMPLE_LAYOUT }, { onResumed: resumeTabs });
+  await initFiles(START_SAMPLE, { samples: sampleChoices(), onResumed: resumeTabs });
   // タブの対象を選び、図を画面に合わせるのは、最初の解析結果が届いてから
   await settled();
   applyPanes();
   initTabs();
+  // 利用状況の送信（ADR-0026）。最初の知らせは、画面が使えるようになってから出す
+  void initUsage(performance.now());
 } catch (e) {
-  console.error("起動に失敗:", e);
+  console.error("startup failed:", e);
   const box = showStartupBox(recoveryHtml(e));
   box.querySelector<HTMLButtonElement>("#btnResetSettings")?.addEventListener("click", resetSettingsAndReload);
 }

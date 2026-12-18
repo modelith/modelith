@@ -85,7 +85,7 @@ AI（MCP）、開いているアプリ、サーバのどこから使っても、
 
 | 方式 | 内容 | 長所 | 短所 |
 | --- | --- | --- | --- |
-| a. npm のパッケージ | `npx @modelith/cli mcp` のように使う。wasm のコアと、Web アプリの配置・描画の TypeScript を同梱する | Claude Code・Codex の MCP の設定でよく使う形。3 の B と合う | Node が要る |
+| a. npm のパッケージ | `npx @modelith/cli mcp` のように使う（名前は、[ADR-0028](0028-npm-package-names.md) で `modelith-cli` に決めた）。wasm のコアと、Web アプリの配置・描画の TypeScript を同梱する | Claude Code・Codex の MCP の設定でよく使う形。3 の B と合う | Node が要る |
 | b. リリースに実行ファイルを付ける | Rust の `modelith` を OS ごとに作り、GitHub のリリースに付ける | Node が要らない | 図の書き出しは 3 の A が要る。OS ごとの組み立てと署名の手間 |
 | c. `cargo install` | crates.io に出す | 手間が少ない | Rust の開発環境が要る。AI を使う一般の利用者向けではない |
 
@@ -109,6 +109,13 @@ AI（MCP）、開いているアプリ、サーバのどこから使っても、
 - 契約は plugin-sdk に置き、役割を広げる
 - ADR-0017（埋め込み）は、この ADR に吸収して閉じる
 - CLI と MCP は、npm・実行ファイル・`cargo install` のすべてで配る
+
+## 決めたこと（メンテナの判断、2026-11-19）
+
+- MCP のやり取りは、公式のライブラリ（`@modelcontextprotocol/sdk`）で作る。仕様の版の違いやクライアントごとの違いを公式に任せるため。ライブラリに触れる所は 1 つのファイル（`cli/src/mcp-server.ts`）に閉じ込め、道具の定義・コア・ファイルの読み方はライブラリに頼らない形にして、差し替えられるようにする
+- 「差分を見せてから書く」（上の 5）は、MCP では 2 段階の道具にする（メンテナの判断、2026-11-20）：提案（何も書かずに差分を返す）と、書き込み（その提案を書く）。どの AI のクライアントでも同じように動き、クライアントの許可の画面で利用者が決められる。提案のあとにファイルが変わっていたら、書き込みは断る（上の 4）。書き込む中身は、提案したときにサーバが作ったものにし、AI のクライアントに持ち回らせない
+- 書く操作の入出力の型（`EditRequest`・`EditProposal`・`FileChange`）は plugin-sdk の `write` に置いた。1 回の提案に意図は 1 つ
+- 読む操作の出力の型（`ProjectOutline`・`ElementDetail`・`ProblemReport`）は plugin-sdk の `read` に置いた。関係の種類は文字列で、言葉の一覧は契約の説明に書く（コアが種類を足しても、古い受け手が拒まないように）
 
 ## 結果
 

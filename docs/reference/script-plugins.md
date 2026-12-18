@@ -4,7 +4,7 @@
 コードを含まないチェックルールのプラグインは [チェックルール（v0 のプラグイン）](check-rules.md) を見る。
 
 型の定義元は plugin-sdk（`modelith-plugin-protocol` の `PluginManifest`・`HostMessage`・`PluginMessage`・`ModelSnapshot`）で、
-TypeScript では `@modelith/plugin-sdk`、JSON Schema では plugin-sdk の `schema/plugin-manifest.schema.json`・`host-message.schema.json`・`plugin-message.schema.json` を使う。
+TypeScript では `modelith-plugin-sdk`、JSON Schema では plugin-sdk の `schema/plugin-manifest.schema.json`・`host-message.schema.json`・`plugin-message.schema.json` を使う。
 `apiVersion` が `"0"` の間は互換を約束しない。
 
 この版で使えるのは、コマンド・モデルのチェック（診断）・テキストの変更・インポート・エクスポート・プラグイン用の保存場所（`storage`）。
@@ -75,7 +75,7 @@ CLI（`modelith check`）は TypeScript のプラグインを動かさない（�
 | 権限 | できること | 画面の言葉 |
 | --- | --- | --- |
 | （なし） | テキストを受け取る（`didChange` の `text`）・コマンドを受ける・知らせを出す | 追加の権限はありません |
-| `model:read` | `didChange` で解析したモデル（`ModelSnapshot`：要素・関係・範囲）を受け取り、`diagnostics` を出す | 解析したモデル（要素と関係）を受け取り、問題一覧に結果を出す |
+| `model:read` | `didChange` で解析したモデル（`ModelSnapshot`：要素・関係・範囲。要素には型と特殊化の相手 `supertypes`、属性に書いた値 `attributes`、依存の関係には前置メタデータの名前 `metadata` も入る）を受け取り、`diagnostics` を出す | 解析したモデル（要素と関係）を受け取り、問題一覧に結果を出す |
 | `edits:propose` | `proposeEdits` でテキストの変更を出す | モデルのテキストを変更する（変更は元に戻せます） |
 | `network` | 外部と通信する（`fetch`・`XMLHttpRequest`・`WebSocket`） | インターネットなど外部と通信する |
 | `storage` | プラグイン用の保存場所（`storageGet`・`storageSet`。下の「保存場所」） | このブラウザに、プラグイン用のデータを保存する |
@@ -86,7 +86,7 @@ CLI（`modelith check`）は TypeScript のプラグインを動かさない（�
 
 プラグインは、サンドボックス化した iframe（`sandbox="allow-scripts"`、独自のオリジンを持たない）の中の **Worker** で、**従来型のスクリプト**として動く（ESM のモジュールとしては読まない）。
 
-- `import`・`export` を書いたファイルはそのままでは動かない。依存（`@modelith/plugin-sdk` を含む）ごと 1 つのファイルにまとめる。
+- `import`・`export` を書いたファイルはそのままでは動かない。依存（`modelith-plugin-sdk` を含む）ごと 1 つのファイルにまとめる。
   例：`esbuild src/main.ts --bundle --format=iife --target=es2022 --outfile=main.js`
 - 相対パスの `import()`・`importScripts()` は使えない（読み込む元の場所が無い）。
 - プラグインのコードより先に、ホストが `EventSource`・`Worker`・`SharedWorker` を取り除く。
@@ -96,7 +96,7 @@ CLI（`modelith check`）は TypeScript のプラグインを動かさない（�
 `connectToHost(self)` で、ホストとやり取りする口を作る。メッセージは `type` で種類を区別する JSON（型は `HostMessage`・`PluginMessage`）。
 
 ```ts
-import { connectToHost, type ModelSnapshot } from "@modelith/plugin-sdk";
+import { connectToHost, type ModelSnapshot } from "modelith-plugin-sdk";
 
 const host = connectToHost(self);
 let version = 0;

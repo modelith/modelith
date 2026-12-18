@@ -1,15 +1,22 @@
 //! ブラウザ向けの wasm バインディング。Web Worker 内で読み込まれ、
 //! UI とは LSP と同じ形のメッセージでやり取りする（ADR-0003）。
 
+mod messages;
+mod read;
+mod write;
+
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use modelith_core::Message;
 use modelith_core::levels::{self, Levels};
 use modelith_core::project::ParseResult;
 use modelith_core::project::merge::Files;
 use modelith_core::rules::{self, LoadedPlugin};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
+
+use messages::install_renderer;
 
 /// コアのバージョンを返す。
 ///
@@ -206,6 +213,7 @@ pub fn set_problem_levels(json: &str) {
 /// ```
 #[wasm_bindgen(js_name = problemKinds)]
 pub fn problem_kinds() -> String {
+    messages::install_renderer();
     serde_json::to_string(levels::KINDS).unwrap_or_else(|_| "[]".to_owned())
 }
 
@@ -286,6 +294,8 @@ pub fn check_plugin_message(text: &str, message: &str, permissions: &str) -> Str
 thread_local! {
     /// プロジェクトのファイルごとの解析結果（ADR-0021 §3）。Worker が 1 つ持ち、解析と編集でつなぐ。
     static FILES: RefCell<Files> = RefCell::new(Files::default());
+    /// プロジェクトのファイルごとのテキスト（名前の変更で、ほかのファイルの参照を書き換えるのに使う。ADR-0021）。
+    static TEXTS: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
     /// 表示中のファイルのパス（プロジェクトのフォルダからの）。フォルダの外のファイルなら None。
     static FOCUS: RefCell<Option<String>> = const { RefCell::new(None) };
     /// プロジェクトの設定で選んだ知らせの重さ（F-EDIT-11）。プロジェクトが無ければ空（既定の重さ）。
@@ -308,6 +318,7 @@ thread_local! {
 #[wasm_bindgen(js_name = setProjectFile)]
 pub fn set_project_file(path: &str, text: &str) {
     FILES.with(|f| f.borrow_mut().set(path, text));
+    TEXTS.with(|t| t.borrow_mut().insert(path.to_owned(), text.to_owned()));
 }
 
 /// プロジェクトのファイルを忘れる（消した・名前を変えたとき）。
@@ -324,6 +335,7 @@ pub fn set_project_file(path: &str, text: &str) {
 #[wasm_bindgen(js_name = removeProjectFile)]
 pub fn remove_project_file(path: &str) {
     FILES.with(|f| f.borrow_mut().remove(path));
+    TEXTS.with(|t| t.borrow_mut().remove(path));
 }
 
 /// プロジェクトのファイルをすべて忘れる（フォルダを閉じた・別のフォルダを開いたとき）。
@@ -336,6 +348,7 @@ pub fn remove_project_file(path: &str) {
 #[wasm_bindgen(js_name = clearProjectFiles)]
 pub fn clear_project_files() {
     FILES.with(|f| f.borrow_mut().clear());
+    TEXTS.with(|t| t.borrow_mut().clear());
 }
 
 /// 表示中のファイルのパスを決める（そのパスの覚えたファイルは、ほかのファイルとしてつながない）。
@@ -392,6 +405,7 @@ pub fn project_problems(text: &str) -> String {
 /// project_problems_json("package App;", &[]) → "[]"   // 覚えたファイルが無い
 /// ```
 fn project_problems_json(text: &str, plugins: &[LoadedPlugin]) -> String {
+    install_renderer();
     let focus = FOCUS.with(|f| f.borrow().clone());
     let now = modelith_core::project::merge::parse_file(text);
     let open = focus.as_deref().zip(now.as_ref());
@@ -577,12 +591,14 @@ fn enabled_by_default() -> bool {
 /// load_plugin_set("[") → active: []、summary: {"error":"…"}
 /// ```
 fn load_plugin_set(json: &str) -> PluginSet {
+    install_renderer();
     let inputs: Vec<PluginInput> = match serde_json::from_str(json) {
         Ok(i) => i,
         Err(e) => {
             return PluginSet {
                 active: vec![],
-                summary: serde_json::json!({ "error": format!("プラグインを読み込めませんでした（{e}）") }).to_string(),
+                summary: serde_json::json!({ "error": unreadable("wasm.plugins-unreadable", &e) })
+                    .to_string(),
             };
         }
     };
@@ -631,8 +647,9 @@ fn load_plugin_set(json: &str) -> PluginSet {
 /// update_project_plugin_json("{}", "jp.x", r#"{"op":"x"}"#) → r#"{"refused":"変更を読み込めませんでした（…）"}"#
 /// ```
 fn update_project_plugin_json(text: &str, id: &str, change: &str) -> String {
+    install_renderer();
     let result = serde_json::from_str::<modelith_core::project_file::PluginChange>(change)
-        .map_err(|e| format!("変更を読み込めませんでした（{e}）"))
+        .map_err(|e| unreadable("wasm.change-unreadable", &e))
         .and_then(|c| modelith_core::project_file::update_plugin(text, id, &c));
     match result {
         Ok(text) => serde_json::json!({ "text": text }),
@@ -660,12 +677,13 @@ fn update_project_plugin_json(text: &str, id: &str, change: &str) -> String {
 /// update_project_level_json("{}", "unsupported", "loud") → r#"{"refused":"重さ「loud」は選べません"}"#
 /// ```
 fn update_project_level_json(text: &str, kind: &str, level: &str) -> String {
+    install_renderer();
     let chosen = if level.is_empty() {
         Ok(None)
     } else {
         serde_json::from_value::<modelith_core::project_file::Level>(serde_json::json!(level))
             .map(Some)
-            .map_err(|_| format!("重さ「{level}」は選べません"))
+            .map_err(|_| Message::new("wasm.level-unknown").arg("level", level))
     };
     match chosen.and_then(|l| modelith_core::project_file::update_level(text, kind, l)) {
         Ok(text) => serde_json::json!({ "text": text }),
@@ -691,14 +709,18 @@ fn update_project_level_json(text: &str, kind: &str, level: &str) -> String {
 /// describe_plugin_json("{")         → r#"{"refused":"modelith-plugin.json の 1 行目：書式にエラーがあるため読み込めません（JSON：…）"}"#
 /// ```
 fn describe_plugin_json(text: &str) -> String {
+    install_renderer();
     let file = rules::MANIFEST_FILE;
     match rules::describe_manifest(file, text) {
         Ok(info) => serde_json::json!({ "plugin": info }),
         Err(p) => {
-            let at = p
-                .place
-                .map_or(String::new(), |pl| format!(" の {} 行目", pl.line));
-            serde_json::json!({ "refused": format!("{file}{at}：{}", p.message) })
+            let refused = match p.place {
+                Some(place) => Message::new("wasm.manifest-refused-at")
+                    .arg("file", file)
+                    .arg("line", place.line.to_string()),
+                None => Message::new("wasm.manifest-refused").arg("file", file),
+            };
+            serde_json::json!({ "refused": refused.arg_message("reason", p.message) })
         }
     }
     .to_string()
@@ -722,6 +744,7 @@ fn describe_plugin_json(text: &str) -> String {
 /// parse_project_file_json("")   → "{\"project\":null,\"problems\":[{\"severity\":\"error\",…}]}"
 /// ```
 fn parse_project_file_json(text: &str) -> String {
+    install_renderer();
     serde_json::to_string(&modelith_core::project_file::parse(text))
         .unwrap_or_else(|e| format!(r#"{{"error":"{e}"}}"#))
 }
@@ -789,14 +812,37 @@ fn model_snapshot_json(text: &str) -> String {
 /// check_plugin_message_json("", r#"{"type":"ready"}"#, r#"["fs"]"#) → r#"{"refused":"権限の並びを読み込めませんでした（…）"}"#
 /// ```
 fn check_plugin_message_json(text: &str, message: &str, permissions: &str) -> String {
+    install_renderer();
     let result = serde_json::from_str::<Vec<rules::Permission>>(permissions)
-        .map_err(|e| format!("権限の並びを読み込めませんでした（{e}）"))
+        .map_err(|e| unreadable("wasm.permissions-unreadable", &e))
         .and_then(|p| modelith_core::plugin_host::check_message(text, message, &p));
     let json = match result {
         Ok(checked) => serde_json::to_string(&checked),
         Err(refused) => Ok(refused_json(&refused)),
     };
-    json.unwrap_or_else(|e| refused_json(&e.to_string()))
+    json.unwrap_or_else(|e| refused_json(&Message::verbatim(e.to_string())))
+}
+
+/// 受け取った JSON を読めなかったことを伝える文を作る。
+///
+/// # 引数
+///
+/// - `code`：読めなかったものごとの、文のコード（`wasm.files-unreadable` など。値は `reason` の 1 つ）
+/// - `e`：JSON の読み取りのエラー（その文は外から届くので、そのまま差し込む）
+///
+/// # 戻り値
+///
+/// 理由（`reason`）にエラーの文を入れた文。
+///
+/// # 例
+///
+/// ```text
+/// unreadable("wasm.change-unreadable", &e)
+///   → Message::new("wasm.change-unreadable").arg_message("reason", Message::verbatim("expected value at line 1 column 1"))
+///   // 文にすると「変更を読み込めませんでした（expected value at line 1 column 1）」
+/// ```
+pub(crate) fn unreadable(code: &'static str, e: &serde_json::Error) -> Message {
+    Message::new(code).arg_message("reason", Message::verbatim(e.to_string()))
 }
 
 /// 断りの JSON（`{ "refused": 理由 }`）を作る。理由に `"` や `\` があっても、JSON として壊れない。
@@ -815,7 +861,7 @@ fn check_plugin_message_json(text: &str, message: &str, permissions: &str) -> St
 /// refused_json("使えません")      → r#"{"refused":"使えません"}"#
 /// refused_json(r#"名前 "a\b""#) → r#"{"refused":"名前 \"a\\b\""}"#
 /// ```
-fn refused_json(reason: &str) -> String {
+fn refused_json(reason: &Message) -> String {
     serde_json::json!({ "refused": reason }).to_string()
 }
 
@@ -840,7 +886,7 @@ fn refused_json(reason: &str) -> String {
 /// ```
 fn edit_json(text: &str, intent: &str) -> String {
     let (paths, parsed) = others();
-    edit_json_in(text, &paths, parsed, intent)
+    TEXTS.with(|t| edit_json_in(text, &paths, parsed, &t.borrow(), intent))
 }
 
 /// `edit_json` の本体。ほかのファイルとつないだモデルで意図を当て、ほかのファイルの要素を書き換えようとしたら、
@@ -851,11 +897,13 @@ fn edit_json(text: &str, intent: &str) -> String {
 /// - `text`：表示中のファイルの今のテキスト全体
 /// - `paths`：ほかのファイルのパス（`parsed` と同じ順）
 /// - `parsed`：ほかのファイルの解析結果
+/// - `texts`：プロジェクトのファイルのテキスト（パス → テキスト）
 /// - `intent`：図の操作の意図の JSON
 ///
 /// # 戻り値
 ///
-/// 編集の結果の JSON。断るときは `{"refused":"…"}`、ほかのファイルの要素なら `{"refused":"…","file":"parts.sysml"}`、
+/// 編集の結果の JSON。名前の変更で、ほかのファイルに書いた参照も変わるときは、そのファイルの書き換えた後のテキストを
+/// `"elsewhere":[{"path":"app.sysml","text":"…"}]` として添える（何も書かない。どう持つかは画面が決める。ADR-0021）。断るときは `{"refused":"…"}`、ほかのファイルの要素なら `{"refused":"…","file":"parts.sysml"}`、
 /// 表示中のファイルの要素をほかのファイルの図が出しているので削除できないなら `{"refused":"…","shownIn":"views.sysml"}`。
 ///
 /// # 例
@@ -864,13 +912,27 @@ fn edit_json(text: &str, intent: &str) -> String {
 /// edit_json_in("package App { part c : Parts::Car; }", ["parts.sysml"], [parts], r#"{"op":"rename","key":"Car","name":"Bus"}"#)
 ///   → r#"{"refused":"この要素はほかのファイルにあります。…","file":"parts.sysml"}"#
 /// ```
-fn edit_json_in(text: &str, paths: &[String], parsed: Vec<ParseResult>, intent: &str) -> String {
+fn edit_json_in(
+    text: &str,
+    paths: &[String],
+    parsed: Vec<ParseResult>,
+    texts: &BTreeMap<String, String>,
+    intent: &str,
+) -> String {
+    install_renderer();
     let intent = match serde_json::from_str::<modelith_core::edit::Intent>(intent) {
         Ok(i) => i,
-        Err(e) => return refused_json(&format!("操作を読み込めませんでした（{e}）")),
+        Err(e) => return refused_json(&unreadable("wasm.intent-unreadable", &e)),
     };
     let json = match modelith_core::edit::edit_in(text, parsed, &intent) {
-        Ok(out) => serde_json::to_string(&out),
+        Ok(out) => {
+            let elsewhere = if out.edits.is_empty() {
+                Vec::new()
+            } else {
+                renamed_elsewhere(text, paths, texts, &intent)
+            };
+            serde_json::to_string(&Edited { out, elsewhere })
+        }
         Err(r) => {
             let path_of = |file: Option<usize>| file.and_then(|f| paths.get(f.checked_sub(1)?));
             Ok(match (path_of(r.file), path_of(r.shown_in)) {
@@ -884,7 +946,63 @@ fn edit_json_in(text: &str, paths: &[String], parsed: Vec<ParseResult>, intent: 
             })
         }
     };
-    json.unwrap_or_else(|e| refused_json(&e.to_string()))
+    json.unwrap_or_else(|e| refused_json(&Message::verbatim(e.to_string())))
+}
+
+/// 編集の結果に、ほかのファイルの書き換えた後のテキストを添えたもの（`edit_json_in` の返事）。
+#[derive(Serialize)]
+struct Edited {
+    #[serde(flatten)]
+    out: modelith_core::edit::Outcome,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    elsewhere: Vec<Rewritten>,
+}
+
+/// ほかのファイルの、書き換えた後のテキスト（名前の変更で参照が変わったファイル）。
+#[derive(Serialize)]
+struct Rewritten {
+    path: String,
+    text: String,
+}
+
+/// 名前の変更に合わせて、覚えたほかのファイルに書いた参照を書き換えた後のテキストを作る（`edit_json_in` の一部。ADR-0021）。
+///
+/// # 引数
+///
+/// - `text`：表示中のファイルの今のテキスト（名前を変える前のもの）
+/// - `paths`：ほかのファイルのパス
+/// - `texts`：プロジェクトのファイルのテキスト（パス → テキスト。無いパスは飛ばす）
+/// - `intent`：図の操作の意図
+///
+/// # 戻り値
+///
+/// 参照の変わったファイルのパスと、書き換えた後のテキスト。意図が名前の変更でない・参照が無ければ空。
+///
+/// # 例
+///
+/// ```text
+/// // text = "package P { part def A; }"、app.sysml「package Q { part x : P::A; }」
+/// renamed_elsewhere(text, ["app.sysml"], texts, Rename { key: "A", name: "B" })
+///   → [Rewritten { path: "app.sysml", text: "package Q { part x : P::B; }" }]
+/// ```
+fn renamed_elsewhere(
+    text: &str,
+    paths: &[String],
+    texts: &BTreeMap<String, String>,
+    intent: &modelith_core::edit::Intent,
+) -> Vec<Rewritten> {
+    let sources: Vec<modelith_core::read::SourceFile<'_>> = paths
+        .iter()
+        .filter_map(|path| {
+            texts
+                .get(path)
+                .map(|text| modelith_core::read::SourceFile { path, text })
+        })
+        .collect();
+    modelith_core::write::rename_references(text, &sources, intent)
+        .into_iter()
+        .map(|(path, text)| Rewritten { path, text })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -967,6 +1085,7 @@ fn analysis_json_in(
     parsed: Vec<ParseResult>,
     plugins: &[LoadedPlugin],
 ) -> String {
+    install_renderer();
     let parse = modelith_core::project::merge::join(text, parsed);
     let whole = modelith_core::model::build_whole(&parse);
     let findings = rules::check(plugins, &parse, &whole);
@@ -1007,7 +1126,7 @@ mod tests {
         // Arrange（JSON を壊しうる文字：二重引用符・バックスラッシュ）
         let reason = r#"ファイル "a\b" を読み込めません"#;
         // Act
-        let json = refused_json(reason);
+        let json = refused_json(&Message::verbatim(reason));
         // Assert（JSON として読め、理由がそのまま戻る）
         let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
         assert_eq!(parsed["refused"], reason);
@@ -1181,7 +1300,7 @@ mod tests {
         let json = model_snapshot_json(text);
         // Assert
         assert!(
-            json.starts_with(r#"{"elements":[{"key":"A","name":"A","kind":"part def","ports":[],"range":{"start":{"line":0,"character":12}"#),
+            json.starts_with(r#"{"elements":[{"key":"A","name":"A","kind":"part def","ports":[],"supertypes":[],"attributes":[],"range":{"start":{"line":0,"character":12}"#),
             "{json}"
         );
     }
@@ -1227,6 +1346,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn core_messages_are_written_as_sentences_of_the_dictionary() {
+        // Act（異常系：閉じていない JSON。理由の文は、コアがコードで返し、文言の層の辞書で文になる。ADR-0027 §3）
+        let json = describe_plugin_json("{");
+        // Assert
+        assert_eq!(
+            json,
+            r#"{"refused":"modelith-plugin.json の 1 行目：書式にエラーがあるため読み込めません（JSON：途中で終わっています。閉じる括弧や「\"」が足りません）"}"#
+        );
+    }
+
     /// ほかのファイル parts.sysml の解析結果。
     fn parts() -> (Vec<String>, Vec<ParseResult>) {
         let p = modelith_core::project::merge::parse_file("package Parts { part def Car; }")
@@ -1259,12 +1389,64 @@ mod tests {
             "package App { part c : Parts::Car; }",
             &paths,
             parsed,
+            &BTreeMap::new(),
             r#"{"op":"rename","key":"Car","name":"Bus"}"#,
         );
         // Assert
         let v: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
         assert_eq!(v["file"], "parts.sysml");
-        assert_eq!(v["refused"], modelith_core::edit::IN_OTHER_FILE);
+        assert_eq!(
+            v["refused"],
+            "この要素はほかのファイルにあります。そのファイルを開いて編集してください"
+        );
+    }
+
+    #[test]
+    fn rename_returns_the_rewritten_text_of_other_files_that_refer_to_the_element() {
+        // Arrange（app.sysml は P::A を指す。plain.sysml は指さない）
+        let app = "package Q { part x : P::A; }";
+        let texts = BTreeMap::from([
+            ("app.sysml".to_owned(), app.to_owned()),
+            ("plain.sysml".to_owned(), "package R;".to_owned()),
+        ]);
+        let paths = vec!["app.sysml".to_owned(), "plain.sysml".to_owned()];
+        let parsed = || {
+            vec![
+                modelith_core::project::merge::parse_file(app).expect("短い"),
+                modelith_core::project::merge::parse_file("package R;").expect("短い"),
+            ]
+        };
+        let text = "package P { part def A; part def C; }";
+        // Act（正常系：参照がある。境界値：参照が無い・名前が変わらない）
+        let used = edit_json_in(
+            text,
+            &paths,
+            parsed(),
+            &texts,
+            r#"{"op":"rename","key":"A","name":"B"}"#,
+        );
+        let unused = edit_json_in(
+            text,
+            &paths,
+            parsed(),
+            &texts,
+            r#"{"op":"rename","key":"C","name":"D"}"#,
+        );
+        let same = edit_json_in(
+            text,
+            &paths,
+            parsed(),
+            &texts,
+            r#"{"op":"rename","key":"A","name":"A"}"#,
+        );
+        // Assert
+        let v = |json: &str| serde_json::from_str::<serde_json::Value>(json).expect("valid JSON");
+        assert_eq!(
+            v(&used)["elsewhere"],
+            serde_json::json!([{ "path": "app.sysml", "text": "package Q { part x : P::B; }" }])
+        );
+        assert_eq!(v(&unused)["elsewhere"], serde_json::Value::Null);
+        assert_eq!(v(&same)["elsewhere"], serde_json::Value::Null);
     }
 
     #[test]
@@ -1278,13 +1460,17 @@ mod tests {
             "package A { part def X; }",
             &["views.sysml".to_owned()],
             vec![views],
+            &BTreeMap::new(),
             r#"{"op":"delete","keys":["X"]}"#,
         );
         // Assert（要素のあるファイル（file）ではなく、図のあるファイル（shownIn）を返す）
         let v: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
         assert_eq!(v["shownIn"], "views.sysml");
         assert_eq!(v["file"], serde_json::Value::Null);
-        assert_eq!(v["refused"], modelith_core::edit::SHOWN_IN_OTHER_FILE);
+        assert_eq!(
+            v["refused"],
+            "この要素は、ほかのファイルの図に出しているので削除できません。先にそのファイルを開いて、図から外してください"
+        );
     }
 
     #[test]
@@ -1390,6 +1576,11 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
         assert_eq!(v[0]["code"], "trace.derive");
         assert_eq!(v[0]["default"], "warning");
+        assert_eq!(
+            v[0]["label"],
+            "トレースの抜け：上位・下位の要求とのつながり（derivation）"
+        );
+        assert_eq!(v[3]["label"], "まだ扱えない書き方");
         assert_eq!(v[3]["code"], "unsupported");
         assert_eq!(v[3]["default"], "info");
     }

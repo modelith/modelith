@@ -6,7 +6,9 @@
 //! `import P::*` でまとめて取り込んだだけの名前は、型付けの検査と同じ基準（`is_lib`）で確かめる。
 //! 何でも見つかるものとすると、ライブラリを `import` したファイルでは書き誤りを知らせられないため（#297）。
 
+use super::filters::filter_of;
 use super::{Builder, is_lib, is_library_package, is_standard_view};
+use crate::Message;
 use crate::project::text::{is_qualified, last_segment, path_segs, shown_path};
 
 impl Builder<'_> {
@@ -15,6 +17,7 @@ impl Builder<'_> {
         self.missing_generals();
         self.missing_alias_targets();
         self.missing_imports();
+        self.unusable_import_filters();
     }
 
     /// 定義の特殊化（`part def P :> Nope;`）の相手の定義が見つからなければ、問題にする（モデルの `problems` を書き換える）。
@@ -34,11 +37,9 @@ impl Builder<'_> {
                 }
                 self.problem(
                     e.start,
-                    format!(
-                        "引き継ぐ定義「{}」が見つかりません（{}）",
-                        shown_path(&s.path),
-                        e.name
-                    ),
+                    Message::new("model.general-missing")
+                        .arg("name", shown_path(&s.path))
+                        .arg("who", e.name.as_str()),
                     None,
                 );
             }
@@ -54,11 +55,9 @@ impl Builder<'_> {
             }
             self.problem(
                 a.start,
-                format!(
-                    "別名「{}」の指す先「{}」が見つかりません（alias）",
-                    a.name,
-                    shown_path(&a.target)
-                ),
+                Message::new("model.alias-target-missing")
+                    .arg("alias", a.name.as_str())
+                    .arg("name", shown_path(&a.target)),
                 None,
             );
         }
@@ -80,12 +79,28 @@ impl Builder<'_> {
             }
             self.problem(
                 i.start,
-                format!(
-                    "インポートする相手「{}」が見つかりません（import）",
-                    shown_path(&i.path)
-                ),
+                Message::new("model.import-missing").arg("name", shown_path(&i.path)),
                 None,
             );
+        }
+    }
+
+    /// `import` の絞り込み（`import P::*[…]` と、package の直下の `filter …;`）のうち、まだ扱えない式（値の比較など）を知らせる
+    /// （モデルの `problems` を書き換える）。扱えない式は使わずに取り込む。
+    fn unusable_import_filters(&mut self) {
+        let p = self.p;
+        for i in &p.import_list {
+            for f in self.import_filters(i) {
+                if filter_of(f, |n| self.is_metadata_def(n)).is_none() {
+                    self.problem(
+                        i.start,
+                        Message::new("model.import-filter-unsupported")
+                            .arg("path", i.path.as_str())
+                            .arg("filter", f),
+                        Some("unsupported"),
+                    );
+                }
+            }
         }
     }
 

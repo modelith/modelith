@@ -6,6 +6,8 @@
 use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
 
+use crate::Message;
+
 /// 持ち主（名前のある宣言か、名前の無いブロック）の番号。JSON では `{"e":0}`・`{"b":0}`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Scope {
@@ -77,6 +79,16 @@ impl<V: Serialize> Serialize for OrderedMap<V> {
     }
 }
 
+/// 2 つめ以降の型 1 つ（`part x : A, Q::B;` の `Q::B`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExtraType {
+    /// 型の名前（修飾名の最後の部分。引用符を外したもの）。図やツリーに出す。
+    pub name: String,
+    /// 型の修飾名（引用符を外し `::` でつなぐ）。名前の解決にだけ使い、TS には渡さない。
+    #[serde(skip)]
+    pub path: String,
+}
+
 /// 宣言 1 つ（定義・使用・パラメータ）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,6 +97,10 @@ pub struct Entry {
     pub is_def: bool,
     pub short: String,
     pub name: String,
+    /// 名前を書かずに、関係の相手の名前を借りた宣言か（`:>> mass`・`perform x;`・`exhibit st;`）。
+    /// 借りた名前は、同じ場所の名前の重なりとして数えない。TS には渡さない。
+    #[serde(skip)]
+    pub borrowed_name: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conj: Option<bool>,
     #[serde(rename = "type")]
@@ -92,6 +108,9 @@ pub struct Entry {
     /// 型の修飾名（`Q::A`。引用符を外し `::` でつなぐ）。修飾の無い型は `ty` と同じ。名前の解決にだけ使い、TS には渡さない。
     #[serde(skip)]
     pub ty_path: String,
+    /// 2 つめ以降の型（`part x : A, B;` の `B`。FeatureTyping は複数書ける。8.2.2.6）。書いた順。1 つめは `ty`。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more_types: Vec<ExtraType>,
     pub owner: Option<Scope>,
     pub pe: Option<usize>,
     pub start: usize,
@@ -430,7 +449,7 @@ pub struct Rel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ParseError {
     pub pos: usize,
-    pub msg: String,
+    pub msg: Message,
 }
 
 /// まだ扱えない文。
@@ -466,6 +485,9 @@ pub struct Import {
     pub recursive: bool,
     /// `private import` か（取り込んだ名前を、書いた名前空間の外へ見せない）。
     pub private: bool,
+    /// 絞り込みの式（`import P::*[@Safety][@A or @B];` の `@Safety` と `@A or @B`。FilterPackage、8.2.2.5）。書いた順。
+    /// 取り込むのは、すべての式に合う要素だけ。絞り込みが無ければ空。
+    pub filters: Vec<String>,
     /// 書いた名前空間の宣言の番号。ファイルの一番上なら `None`。
     pub pe: Option<usize>,
     /// 文の位置（UTF-16。どのファイルに書いたかを知るため）。

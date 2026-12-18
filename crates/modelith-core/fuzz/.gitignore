@@ -1,0 +1,6 @@
+target/
+artifacts/
+# 実行中に増えた入力は残さない（種は corpus/<ターゲット>/seed-* だけをコミットする）
+corpus/*/*
+!corpus/*/seed-*
+coverage/

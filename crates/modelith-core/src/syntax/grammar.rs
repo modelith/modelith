@@ -4,9 +4,11 @@
 //! 文法として読み、式は括弧の釣り合いで区切った `EXPRESSION` として持つ。
 //! どの入力でも止まらず、読めない部分は `ERROR` か `UNSUPPORTED_MEMBER` に入れて続きを読む。
 
+use super::expr;
 use super::kind::SyntaxKind::{self, *};
 use super::kind::{KERML_DECLARATION_KEYWORDS, KERML_PREFIX_KEYWORDS};
 use super::parser::{ErrorAt, Parser};
+use crate::Message;
 
 /// ファイル全体（RootNamespace）。入力の末尾まで要素を読み、`SOURCE_FILE` の節にする。
 ///
@@ -20,7 +22,7 @@ pub(crate) fn source_file(p: &mut Parser<'_>) {
     while !p.at_eof() {
         if p.at(R_BRACE) {
             let e = p.start();
-            p.error("対応する「{」がない「}」があります");
+            p.error(Message::new("syntax.stray-closing-brace"));
             p.bump();
             e.complete(p, ERROR);
         } else {
@@ -42,9 +44,7 @@ pub(crate) const MAX_DEPTH: usize = 256;
 /// - `p`：深さが `MAX_DEPTH` に達したブロックの開き `{` にいるパーサ
 fn too_deep(p: &mut Parser<'_>) {
     let m = p.start();
-    p.error(format!(
-        "入れ子が深すぎるため、この {{ … }} の中は読み取りません（{MAX_DEPTH} 段まで）"
-    ));
+    p.error(Message::new("syntax.too-deep").arg("max", MAX_DEPTH.to_string()));
     let mut depth = 0usize;
     while !p.at_eof() {
         match p.current() {
@@ -83,9 +83,9 @@ fn body(p: &mut Parser<'_>, owner: usize, label: &str) {
     p.depth -= 1;
     if !p.eat(R_BRACE) {
         let message = if label.is_empty() {
-            "「{」に対応する「}」がありません".to_owned()
+            Message::new("syntax.block-unclosed")
         } else {
-            format!("「{label}」のブロックが閉じていません")
+            Message::new("syntax.named-block-unclosed").arg("name", label)
         };
         p.error_at(ErrorAt::Start(owner), message);
     }
@@ -104,7 +104,7 @@ fn member_or_skip(p: &mut Parser<'_>) {
     member(p);
     if p.position() == before {
         let e = p.start();
-        p.error("読めない記号があります");
+        p.error(Message::new("syntax.unreadable-symbol"));
         p.bump();
         e.complete(p, ERROR);
     }
@@ -431,17 +431,26 @@ fn member(p: &mut Parser<'_>) {
     }
     if p.at(L_BRACE) || p.at(SEMI) {
         // 頭の無い `{ … }`・`;`
-        p.error("要素の種類や名前がありません");
+        p.error(Message::new("syntax.element-head-missing"));
         end(p, owner, "", true);
         m.complete(p, ERROR);
         return;
     }
+    // `prt engine : Engine;` のように、名前が 2 つ続く書き出しは式にならない。種類の語の書き誤りとして知らせる
+    let unknown_kind = p.at(IDENT) && p.nth_at_name(1);
+    if unknown_kind {
+        p.error(Message::new("syntax.unknown-kind").arg("word", p.nth_text(0)));
+    }
+    let from = p.position();
     if expression(p, false) {
+        if !unknown_kind {
+            check_expression(p, from);
+        }
         if !p.eat(SEMI) && !p.at(R_BRACE) {
             if p.at(L_BRACE) {
                 body(p, owner, "");
             } else {
-                p.error_after_previous("「;」がありません");
+                p.error_after_previous(Message::new("syntax.token-missing").arg("token", ";"));
             }
         }
         m.complete(p, EXPRESSION_MEMBER);
@@ -612,7 +621,7 @@ fn keyword_member(p: &mut Parser<'_>, owner: usize) -> SyntaxKind {
             p.bump();
             p.eat_kw("library");
             if !p.eat_kw("package") {
-                p.error("「package」がありません");
+                p.error(Message::new("syntax.token-missing").arg("token", "package"));
             }
             declaration(p, owner, true, false);
             LIBRARY_PACKAGE
@@ -626,7 +635,10 @@ fn keyword_member(p: &mut Parser<'_>, owner: usize) -> SyntaxKind {
         }
         "filter" => {
             p.bump();
-            expression(p, false);
+            let from = p.position();
+            if expression(p, false) {
+                check_expression(p, from);
+            }
             end(p, owner, kw, false);
             ELEMENT_FILTER_MEMBER
         }
@@ -890,14 +902,14 @@ fn action_node(p: &mut Parser<'_>, owner: usize) -> Option<SyntaxKind> {
             if p.at_name() {
                 reference(p);
             } else {
-                p.error("関係の相手の名前がありません");
+                p.error(Message::new("syntax.relationship-target-missing"));
             }
             m.complete(p, NODE_PARAMETER);
             if p.eat(COLON_EQ) {
                 required_parameter(p, &[]);
             } else {
                 // `:=` を書き忘れても、続く値は読む（「;」が無いとは言わない）
-                p.error_after_previous("「:=」がありません");
+                p.error_after_previous(Message::new("syntax.token-missing").arg("token", ":="));
                 node_parameter(p, &[]);
             }
         }
@@ -905,23 +917,23 @@ fn action_node(p: &mut Parser<'_>, owner: usize) -> Option<SyntaxKind> {
             node_parameter(p, &[]);
         }
         "if" => {
-            if !expression_until(p, &["action"]) {
-                p.error("条件の式がありません");
+            if !checked_expression_until(p, &["action"]) {
+                p.error(Message::new("syntax.condition-missing"));
             }
             if_tail(p, owner);
             return Some(kind);
         }
         "while" | "loop" => {
-            if kw == "while" && !expression_until(p, &["action"]) {
-                p.error("条件の式がありません");
+            if kw == "while" && !checked_expression_until(p, &["action"]) {
+                p.error(Message::new("syntax.condition-missing"));
             }
             body_parameter(p, owner);
             if p.eat_kw("until") {
-                if !expression_until(p, &[]) {
-                    p.error("条件の式がありません");
+                if !checked_expression_until(p, &[]) {
+                    p.error(Message::new("syntax.condition-missing"));
                 }
                 if !p.eat(SEMI) {
-                    p.error_after_previous("「;」がありません");
+                    p.error_after_previous(Message::new("syntax.token-missing").arg("token", ";"));
                 }
             }
             return Some(kind);
@@ -929,10 +941,10 @@ fn action_node(p: &mut Parser<'_>, owner: usize) -> Option<SyntaxKind> {
         "for" => {
             for_variable(p);
             if !p.eat_kw("in") {
-                p.error("「in」がありません");
+                p.error(Message::new("syntax.token-missing").arg("token", "in"));
             }
-            if !expression_until(p, &["action"]) {
-                p.error("値の式がありません");
+            if !checked_expression_until(p, &["action"]) {
+                p.error(Message::new("syntax.value-expression-missing"));
             }
             body_parameter(p, owner);
             return Some(kind);
@@ -969,8 +981,8 @@ fn if_tail(p: &mut Parser<'_>, owner: usize) {
     if p.at_kw("if") {
         let m = p.start();
         p.bump();
-        if !expression_until(p, &["action"]) {
-            p.error("条件の式がありません");
+        if !checked_expression_until(p, &["action"]) {
+            p.error(Message::new("syntax.condition-missing"));
         }
         if_tail(p, owner);
         m.complete(p, IF_NODE);
@@ -1002,7 +1014,7 @@ fn body_parameter(p: &mut Parser<'_>, owner: usize) {
     if p.at(L_BRACE) {
         body(p, owner, "");
     } else {
-        p.error("「{」がありません");
+        p.error(Message::new("syntax.token-missing").arg("token", "{"));
         p.eat(SEMI);
     }
 }
@@ -1022,7 +1034,7 @@ fn body_parameter(p: &mut Parser<'_>, owner: usize) {
 /// ```
 fn for_variable(p: &mut Parser<'_>) {
     if !p.at_name() {
-        p.error("名前がありません");
+        p.error(Message::new("syntax.name-missing"));
         return;
     }
     let m = p.start();
@@ -1054,7 +1066,7 @@ fn for_variable(p: &mut Parser<'_>) {
 /// ```
 fn node_parameter(p: &mut Parser<'_>, stops: &[&str]) -> bool {
     let m = p.start();
-    if expression_until(p, stops) {
+    if checked_expression_until(p, stops) {
         m.complete(p, NODE_PARAMETER);
         true
     } else {
@@ -1078,7 +1090,7 @@ fn node_parameter(p: &mut Parser<'_>, stops: &[&str]) -> bool {
 /// ```
 fn required_parameter(p: &mut Parser<'_>, stops: &[&str]) {
     if !node_parameter(p, stops) {
-        p.error("値の式がありません");
+        p.error(Message::new("syntax.value-expression-missing"));
     }
 }
 
@@ -1103,7 +1115,7 @@ fn required_parameter(p: &mut Parser<'_>, stops: &[&str]) {
 /// ```
 fn payload_parameter(p: &mut Parser<'_>, stops: &[&str]) {
     if !payload_feature(p, stops, &["when", "at", "after"], NODE_PARAMETER) {
-        p.error("受けるものがありません");
+        p.error(Message::new("syntax.accept-payload-missing"));
     }
 }
 
@@ -1125,7 +1137,7 @@ fn payload_parameter(p: &mut Parser<'_>, stops: &[&str]) {
 fn flow_payload(p: &mut Parser<'_>) {
     p.bump();
     if !payload_feature(p, &[], &[], FLOW_PAYLOAD_FEATURE) {
-        p.error("流れるものがありません");
+        p.error(Message::new("syntax.flow-payload-missing"));
     }
 }
 
@@ -1180,7 +1192,7 @@ fn payload_feature(
             KEYWORD if triggers.iter().any(|k| p.at_kw(k)) => {
                 p.bump();
                 if !expression_until(p, stops) {
-                    p.error("値の式がありません");
+                    p.error(Message::new("syntax.value-expression-missing"));
                 }
             }
             _ => break,
@@ -1224,7 +1236,7 @@ fn dependency_tail(p: &mut Parser<'_>, owner: usize) {
     if p.eat_kw("to") {
         reference_list(p);
     } else {
-        p.error("「to」がありません");
+        p.error(Message::new("syntax.token-missing").arg("token", "to"));
     }
     end(p, owner, "", true);
 }
@@ -1246,7 +1258,7 @@ fn reference_list(p: &mut Parser<'_>) {
         if p.at_name() {
             reference(p);
         } else {
-            p.error("関係の相手の名前がありません");
+            p.error(Message::new("syntax.relationship-target-missing"));
             break;
         }
         if !p.eat(COMMA) {
@@ -1326,7 +1338,7 @@ fn metadata_usage_tail(p: &mut Parser<'_>, owner: usize) {
             if p.at_name() {
                 reference(p);
             } else {
-                p.error("関係の相手の名前がありません");
+                p.error(Message::new("syntax.relationship-target-missing"));
                 break;
             }
             if !p.eat(COMMA) {
@@ -1497,9 +1509,7 @@ fn declaration_tail(p: &mut Parser<'_>, named: bool, is_def: bool, keep: Option<
                         || p.nth_at(1, COLON_GT2)) =>
             {
                 let word = p.nth_text(0).to_owned();
-                p.error(format!(
-                    "「{word}」はテキストの書き方で使う言葉なので、名前に使えません（名前にするなら '{word}' と引用符で囲んでください）"
-                ));
+                p.error(Message::new("syntax.keyword-as-name").arg("word", word));
                 p.bump();
             }
             KEYWORD => match p.nth_text(0) {
@@ -1631,7 +1641,7 @@ fn connector_ends_part(p: &mut Parser<'_>) {
             }
         }
         if !p.eat(R_PAREN) {
-            p.error_after_previous("「)」がありません");
+            p.error_after_previous(Message::new("syntax.token-missing").arg("token", ")"));
         }
         return;
     }
@@ -1639,7 +1649,7 @@ fn connector_ends_part(p: &mut Parser<'_>) {
     if p.eat_kw("to") {
         connector_end(p);
     } else {
-        p.error_after_previous("「to」がありません");
+        p.error_after_previous(Message::new("syntax.token-missing").arg("token", "to"));
     }
 }
 
@@ -1663,7 +1673,7 @@ fn binding_part(p: &mut Parser<'_>) {
     if p.eat(EQ) {
         connector_end(p);
     } else {
-        p.error_after_previous("「=」がありません");
+        p.error_after_previous(Message::new("syntax.token-missing").arg("token", "="));
     }
 }
 
@@ -1689,7 +1699,7 @@ fn succession_declaration(p: &mut Parser<'_>, owner: usize) {
     if p.at_kw("first") {
         succession_ends(p);
     } else {
-        p.error("「first」がありません");
+        p.error(Message::new("syntax.token-missing").arg("token", "first"));
     }
     end(p, owner, &label, true);
 }
@@ -1808,7 +1818,7 @@ fn transition_rest(p: &mut Parser<'_>, owner: usize) {
     if p.eat_kw("then") {
         connector_end(p);
     } else {
-        p.error_after_previous("「then」がありません");
+        p.error_after_previous(Message::new("syntax.token-missing").arg("token", "then"));
     }
 }
 
@@ -1861,8 +1871,8 @@ fn succession_ends(p: &mut Parser<'_>) {
 fn guard(p: &mut Parser<'_>, stops: &[&str]) {
     let g = p.start();
     p.bump();
-    if !expression_until(p, stops) {
-        p.error("条件の式がありません");
+    if !checked_expression_until(p, stops) {
+        p.error(Message::new("syntax.condition-missing"));
     }
     g.complete(p, GUARD_EXPRESSION);
 }
@@ -1893,19 +1903,19 @@ fn guard(p: &mut Parser<'_>, stops: &[&str]) {
 fn guarded_target(p: &mut Parser<'_>, owner: usize) -> SyntaxKind {
     let g = p.start();
     p.bump();
-    let any = expression_until(p, &["then", "action", "do"]);
+    let any = checked_expression_until(p, &["then", "action", "do"]);
     if p.at(L_BRACE) || p.at_kw("action") {
         // `if g { … }`（IfNode、8.2.2.17）
         g.abandon();
         if !any {
-            p.error("条件の式がありません");
+            p.error(Message::new("syntax.condition-missing"));
         }
         if_tail(p, owner);
         return IF_NODE;
     }
     if p.at_kw("then") || p.at_kw("do") {
         if !any {
-            p.error("条件の式がありません");
+            p.error(Message::new("syntax.condition-missing"));
         }
         g.complete(p, GUARD_EXPRESSION);
         transition_rest(p, owner);
@@ -1950,7 +1960,7 @@ fn connector_end(p: &mut Parser<'_>) {
         reference(p);
         any = true;
     } else {
-        p.error("関係の相手の名前がありません");
+        p.error(Message::new("syntax.relationship-target-missing"));
     }
     if any {
         m.complete(p, CONNECTOR_END);
@@ -1977,7 +1987,7 @@ fn end(p: &mut Parser<'_>, owner: usize, label: &str, allow_body: bool) {
         body(p, owner, label);
         return;
     }
-    p.error_after_previous("「;」がありません");
+    p.error_after_previous(Message::new("syntax.token-missing").arg("token", ";"));
 }
 
 /// `doc`・`comment` の後ろ（Identification、`about`、`locale`、本文の REGULAR_COMMENT）。
@@ -2004,7 +2014,7 @@ fn comment_tail(p: &mut Parser<'_>, about: bool) {
         p.eat(STRING);
     }
     if !p.eat(REGULAR_COMMENT) {
-        p.error("本文（/* … */）がありません");
+        p.error(Message::new("syntax.body-text-missing"));
     }
 }
 
@@ -2041,11 +2051,11 @@ fn textual_representation(p: &mut Parser<'_>) {
         identification(p);
     }
     let missing = if !p.eat_kw("language") {
-        Some("「language」がありません")
+        Some(Message::new("syntax.token-missing").arg("token", "language"))
     } else if !p.eat(STRING) {
-        Some("言語の名前（\"…\"）がありません")
+        Some(Message::new("syntax.language-name-missing"))
     } else if !p.eat(REGULAR_COMMENT) {
-        Some("本文（/* … */）がありません")
+        Some(Message::new("syntax.body-text-missing"))
     } else {
         None
     };
@@ -2076,9 +2086,10 @@ fn import_target(p: &mut Parser<'_>) {
         }
         m.complete(p, QUALIFIED_NAME);
     } else {
-        p.error("対象の名前がありません");
+        p.error(Message::new("syntax.import-target-missing"));
     }
-    if p.at(L_BRACK) {
+    // 絞り込みは続けて書ける（FilterPackage = ImportDeclaration ( '[' OwnedExpression ']' )+、8.2.2.5）
+    while p.at(L_BRACK) {
         bracketed(p, EXPRESSION);
     }
 }
@@ -2102,7 +2113,7 @@ fn relationship(p: &mut Parser<'_>, ops: usize, kind: SyntaxKind) {
         if p.at_name() {
             reference(p);
         } else {
-            p.error("関係の相手の名前がありません");
+            p.error(Message::new("syntax.relationship-target-missing"));
             break;
         }
         if !p.eat(COMMA) {
@@ -2128,10 +2139,35 @@ fn feature_value(p: &mut Parser<'_>) {
     } else {
         p.bump();
     }
-    if !expression(p, false) {
-        p.error("値の式がありません");
+    let from = p.position();
+    if expression(p, false) {
+        check_expression(p, from);
+    } else {
+        p.error(Message::new("syntax.value-expression-missing"));
     }
     m.complete(p, FEATURE_VALUE);
+}
+
+/// 読み終えた式が文法（KerML 8.2.5.8）に合っているかを確かめ、確かに壊れているところがあれば、エラーを 1 つ置く。
+///
+/// # 引数
+///
+/// - `p`：式を読み終えたパーサ
+/// - `from`：式を読み始めた位置（`Parser::position`）
+fn check_expression(p: &mut Parser<'_>, from: usize) {
+    let toks: Vec<expr::Tok<'_>> = p
+        .read_since(from)
+        .into_iter()
+        .map(|(kind, text)| expr::Tok { kind, text })
+        .collect();
+    if let Some(fault) = expr::check(&toks) {
+        let at = if fault.after {
+            ErrorAt::End(from + fault.at)
+        } else {
+            ErrorAt::Start(from + fault.at)
+        };
+        p.error_at(at, fault.message);
+    }
 }
 
 /// 修飾名（`A::B`）か、特徴の連鎖（`a.b.c`）。
@@ -2217,7 +2253,7 @@ fn bracketed(p: &mut Parser<'_>, kind: SyntaxKind) {
         p.bump();
     }
     if depth > 0 {
-        p.error_after_previous("「]」がありません");
+        p.error_after_previous(Message::new("syntax.token-missing").arg("token", "]"));
     }
     m.complete(p, kind);
 }
@@ -2273,6 +2309,34 @@ fn expression_until(p: &mut Parser<'_>, stops: &[&str]) -> bool {
     expression_with(p, |p, _| stops.iter().any(|k| p.at_kw(k)))
 }
 
+/// `expression_until` で式を読み、読めたら文法（KerML 8.2.5.8）に合っているかも確かめる（`check_expression`）。
+/// 条件の式（`if`・`while`・`until`・ガード）、`for` の値の式、アクションの節の引数（送るもの・代入する値など）に使う。
+///
+/// # 引数
+///
+/// - `p`：式の頭にいるパーサ
+/// - `stops`：括弧の外で着いたら止まるキーワード（式の先頭でも止まる）
+///
+/// # 戻り値
+///
+/// 1 つ以上のトークンを読んだら `true`。何も読まなかったら `false`（節も作らない）。
+///
+/// # 例
+///
+/// ```text
+/// checked_expression_until("x > 0 then b;", &["then"]) → true（エラーなし）
+/// checked_expression_until("x > then b;", &["then"])   → true（「「>」の後に値がありません」）
+/// checked_expression_until("then b;", &["then"])       → false
+/// ```
+fn checked_expression_until(p: &mut Parser<'_>, stops: &[&str]) -> bool {
+    let from = p.position();
+    let any = expression_until(p, stops);
+    if any {
+        check_expression(p, from);
+    }
+    any
+}
+
 /// 式（段階 A）を読む本体。`;`・`{`・`}`・末尾・対応の無い閉じ括弧、改行の後の新しい要素の頭、括弧の外で `stop` が真になる所の手前で止まる。
 /// ただし式の中の本体（`a->collect{in i; i * 2}` の `{ … }`、BodyExpression）は、対応する `}` まで式として読む。
 ///
@@ -2323,7 +2387,7 @@ fn expression_with(p: &mut Parser<'_>, stop: impl Fn(&Parser<'_>, bool) -> bool)
         any = true;
     }
     if depth > 0 {
-        p.error_after_previous("括弧が閉じていません");
+        p.error_after_previous(Message::new("syntax.paren-unclosed"));
     }
     if any {
         m.complete(p, EXPRESSION);
@@ -2390,7 +2454,7 @@ fn expression_body(p: &mut Parser<'_>) {
             return;
         }
     }
-    p.error_after_previous("「{」に対応する「}」がありません");
+    p.error_after_previous(Message::new("syntax.block-unclosed"));
 }
 
 /// 対応する開きの無い `)`・`]` を、エラーとして読み飛ばす。
@@ -2402,7 +2466,7 @@ fn expression_body(p: &mut Parser<'_>) {
 /// - `p`：読み飛ばすトークンにいるパーサ
 fn stray(p: &mut Parser<'_>) {
     let e = p.start();
-    p.error("対応する括弧がありません");
+    p.error(Message::new("syntax.stray-closing-bracket"));
     p.bump();
     e.complete(p, ERROR);
 }

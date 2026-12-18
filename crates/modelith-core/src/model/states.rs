@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use super::{Builder, Edge, StateMachine, StateNode};
+use crate::Message;
 use crate::project::text::ref_segs;
 use crate::project::{Entry, Rel, RelKind, Span};
 
@@ -89,6 +90,7 @@ impl Builder<'_> {
                 from_port: None,
                 to_port: None,
                 end_label: None,
+                meta: None,
             });
         }
         let mut seen: HashMap<String, usize> = HashMap::new();
@@ -259,7 +261,7 @@ impl Builder<'_> {
     fn missing_state(&mut self, pos: usize, who: &str) {
         self.problem(
             pos,
-            format!("「遷移」の相手「{who}」が見つかりません（transition）"),
+            Message::new("model.transition-end-missing").arg("name", who),
             None,
         );
     }

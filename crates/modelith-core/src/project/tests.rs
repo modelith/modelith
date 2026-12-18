@@ -375,9 +375,12 @@ fn broken_layout_comment_is_an_error_at_its_utf16_position() {
     assert_eq!(
         r.errors
             .iter()
-            .map(|e| (e.pos, e.msg.as_str()))
+            .map(|e| (e.pos, e.msg.clone()))
             .collect::<Vec<_>>(),
-        [(at.unwrap_or_default(), "@layout コメントを読み込めません")]
+        [(
+            at.unwrap_or_default(),
+            Message::new("syntax.layout-comment-unreadable")
+        )]
     );
 }
 
@@ -393,7 +396,9 @@ fn readable_or_missing_layout_comment_is_not_an_error() {
         let r = run(text);
         // Assert
         assert!(
-            r.errors.iter().all(|e| !e.msg.contains("@layout")),
+            r.errors
+                .iter()
+                .all(|e| e.msg.code != "syntax.layout-comment-unreadable"),
             "{text}"
         );
     }
@@ -661,16 +666,16 @@ fn result_parameter_is_not_a_reference_usage() {
 }
 
 #[test]
-fn value_in_an_enumeration_body_is_not_a_reference_usage() {
-    // Arrange（境界値：列挙の定義の本体の `a = 1;` は、これまでどおり参照の使用にしない）
+fn value_in_an_enumeration_body_is_an_enumerated_value_not_a_reference_usage() {
+    // Arrange（境界値：列挙の定義の本体の `a = 1;` は、参照の使用ではなく列挙値。EnumeratedValue、8.2.2.8）
     let text = "enum def E { enum b; a = 1; }";
     // Act
     let r = run(text);
     // Assert
-    assert!(r.entries.iter().all(|e| e.name != "a"));
+    assert_eq!(entry(&r, "a").kind, "enum");
     assert_eq!(
         entry(&r, "E").enum_values.as_deref(),
-        Some(&["b".to_owned()][..])
+        Some(&["b".to_owned(), "a".to_owned()][..])
     );
 }
 
@@ -2188,4 +2193,194 @@ fn files_forget_a_file_that_grows_too_long() {
     files.set("b.sysml", "part def B;");
     files.clear();
     assert_eq!(files.others(None).0, Vec::<String>::new());
+}
+
+/// 名前を持たない文に本体を付けたモデルを読み、外側の package P を返すための元のテキストを作る。
+fn with_body(statement: &str, body: &str) -> String {
+    format!("package P {{ part x; part y; requirement def R; {statement} {{ {body} }} }}")
+}
+
+/// 宣言に、その名前のメタデータが付いているか。
+fn has_metadata(e: &Entry, name: &str) -> bool {
+    e.meta
+        .as_ref()
+        .is_some_and(|m| m.0.iter().any(|(k, _)| k == name))
+}
+
+#[test]
+fn doc_in_the_body_of_an_unnamed_statement_is_not_the_doc_of_the_outer_element() {
+    // Arrange（同値分割: 関係・流れ・順序・遷移・注釈の文。どれも宣言を作らない文）
+    let statements = [
+        "satisfy R by x",
+        "not satisfy R by x",
+        "verify R",
+        "flow from x to y",
+        "first x then y",
+        "message from x to y",
+        "transition first x then y",
+        "frame c",
+        "@M",
+    ];
+    // Act
+    let leaked: Vec<&str> = statements
+        .into_iter()
+        .filter(|s| {
+            let r = run(&with_body(s, "doc /* the reason */"));
+            entry(&r, "P").doc.is_some()
+        })
+        .collect();
+    // Assert
+    assert_eq!(leaked, Vec::<&str>::new());
+}
+
+#[test]
+fn metadata_rep_and_comment_in_the_body_of_an_unnamed_statement_do_not_annotate_the_outer_element()
+{
+    // Arrange
+    let text = with_body(
+        "satisfy R by x",
+        "@Mark; metadata Other; rep r language \"ocl\" /* true */ comment c /* note */",
+    );
+    // Act
+    let r = run(&text);
+    // Assert
+    let p = entry(&r, "P");
+    assert_eq!(p.meta, None);
+    assert!(p.reps.is_empty());
+    assert!(r.entries.iter().all(|e| e.kind != "comment"));
+}
+
+#[test]
+fn annotations_with_about_in_the_body_of_an_unnamed_statement_still_annotate_their_targets() {
+    // Arrange（about で相手を書いた注釈は、どこに書いても相手を注釈する）
+    let text = with_body(
+        "satisfy R by x",
+        "metadata Mark about y; comment about y /* note */",
+    );
+    // Act
+    let r = run(&text);
+    // Assert
+    let y = entry(&r, "y");
+    let comment = r.entries.iter().find(|e| e.kind == "comment");
+    assert!(has_metadata(y, "Mark"));
+    assert_eq!(comment.map(|c| c.about.clone()), Some(vec![y.idx]));
+    assert_eq!(entry(&r, "P").meta, None);
+}
+
+#[test]
+fn doc_and_metadata_directly_in_a_declaration_still_annotate_it() {
+    // Arrange（境界値: 無名の本体のすぐ外。宣言の本体の直下の注釈は、これまでどおり宣言のもの）
+    let text = "package P { doc /* about P */ @Mark; part x { doc /* about x */ } objective { doc /* goal */ } }";
+    // Act
+    let r = run(text);
+    // Assert
+    let p = entry(&r, "P");
+    assert_eq!(p.doc.as_deref(), Some("about P"));
+    assert!(has_metadata(p, "Mark"));
+    assert_eq!(entry(&r, "x").doc.as_deref(), Some("about x"));
+    assert_eq!(p.objective.as_deref(), Some("goal"));
+}
+
+#[test]
+fn second_and_later_types_of_a_usage_are_recorded_in_order() {
+    // Arrange（同値分割: 型 1 つ・2 つ・3 つ（修飾名と引用名）・defined by・型なし）
+    let text = "package P { part a : A; part b : A, B; part c : A, Q::B, 'c d'; part d defined by A, B; part e; }";
+    // Act
+    let r = run(text);
+    // Assert
+    let more = |name: &str| -> Vec<(String, String)> {
+        entry(&r, name)
+            .more_types
+            .iter()
+            .map(|t| (t.name.clone(), t.path.clone()))
+            .collect()
+    };
+    let pair = |n: &str, p: &str| (n.to_owned(), p.to_owned());
+    assert_eq!(more("a"), []);
+    assert_eq!(more("b"), [pair("B", "B")]);
+    assert_eq!(more("c"), [pair("B", "Q::B"), pair("c d", "c d")]);
+    assert_eq!(more("d"), [pair("B", "B")]);
+    assert_eq!(more("e"), []);
+    assert_eq!(entry(&r, "c").ty, "A");
+}
+
+#[test]
+fn specializations_of_a_definition_are_not_extra_types() {
+    // Arrange（定義の `:> C, D` は特殊化で、型付けではない）
+    let text = "package P { part def E :> C, D; }";
+    // Act
+    let r = run(text);
+    // Assert
+    let e = entry(&r, "E");
+    assert!(e.more_types.is_empty());
+    assert_eq!(e.specs.len(), 2);
+}
+
+#[test]
+fn enumerated_values_are_listed_in_written_order_whatever_their_form() {
+    // Arrange（同値分割: 名前だけ・enum 付き・値付き・キーワードの無い値付き・型付き・本体付き。EnumeratedValue = 'enum'? Usage、8.2.2.8）
+    let text = "package P { enum def Level { low; enum mid; enum high = 3; top = 4; typed : Real; enum noted { doc /* d */ } } }";
+    // Act
+    let r = run(text);
+    // Assert
+    let level = entry(&r, "Level");
+    assert_eq!(
+        level.enum_values.as_deref(),
+        Some(&["low", "mid", "high", "top", "typed", "noted"].map(String::from)[..])
+    );
+    assert!(level.exprs.is_empty());
+}
+
+#[test]
+fn enumerated_values_with_a_value_keep_it_with_or_without_the_keyword() {
+    // Arrange
+    let text = "package P { enum def Level { enum high = 3; top = 4; } }";
+    // Act
+    let r = run(text);
+    // Assert
+    let got: Vec<(&str, &str, Option<&str>)> = ["high", "top"]
+        .iter()
+        .map(|n| entry(&r, n))
+        .map(|e| (e.kind.as_str(), e.name.as_str(), e.value.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [("enum", "high", Some("3")), ("enum", "top", Some("4"))]
+    );
+}
+
+#[test]
+fn a_keywordless_feature_outside_an_enum_definition_is_still_a_reference() {
+    // Arrange（境界: 列挙の定義の外では、`x = 1;` は参照の使用のまま。列挙の使用 `enum e : E;` は列挙値の並びに入れない）
+    let text = "package P { enum def E { a; } part def A { x = 1; enum e : E; } }";
+    // Act
+    let r = run(text);
+    // Assert
+    assert_eq!(entry(&r, "x").kind, "param");
+    assert_eq!(entry(&r, "e").kind, "enum");
+    assert_eq!(entry(&r, "A").enum_values, None);
+    assert_eq!(
+        entry(&r, "E").enum_values.as_deref(),
+        Some(&["a".to_owned()][..])
+    );
+}
+
+#[test]
+fn filters_of_an_import_and_of_a_package_are_recorded() {
+    // Arrange（同値分割: 絞り込みなし・1 つ・2 つ。package の直下の filter は package に記録する）
+    let text = "package F { import A::*; import B::*[@S]; private import C::**[@A and not @B][@C]; filter @Safety; filter @X or @Y; }";
+    // Act
+    let r = run(text);
+    // Assert
+    let filters: Vec<Vec<&str>> = r
+        .import_list
+        .iter()
+        .map(|i| i.filters.iter().map(String::as_str).collect())
+        .collect();
+    assert_eq!(filters, [vec![], vec!["@S"], vec!["@A and not @B", "@C"]]);
+    assert_eq!(
+        entry(&r, "F").filters.as_deref(),
+        Some(&["@Safety".to_owned(), "@X or @Y".to_owned()][..])
+    );
+    assert!(r.errors.is_empty());
 }

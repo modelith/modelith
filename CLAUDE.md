@@ -24,6 +24,9 @@ Rust のコアをブラウザ（wasm）・CLI・サーバで共有する。全�
 | [programming-principles](.claude/skills/programming-principles/SKILL.md) | SOLID、テスト可能なコード（判断と I/O の分離・依存の注入）、YAGNI、可読性 |
 | [testing-principles](.claude/skills/testing-principles/SKILL.md) | ISTQB の 7 原則、単体 → 結合 → 統合、同値分割・境界値・正常系／異常系、AAA パターン |
 | [release](.claude/skills/release/SKILL.md) | 版を出す手順（下書きまで。公開はメンテナ）と、リリースノートの決まった形 |
+| [patch-and-backport](.claude/skills/patch-and-backport/SKILL.md) | 直した不具合を安定版に写すかの判断（ADR-0030）。写してよい種類、写す条件、例外 |
+| [pr-review](.claude/skills/pr-review/SKILL.md) | PR のレビューの観点、指摘の重さ（必須・Nit・任意・参考）、通す基準、自分の PR を入れる前の確かめ |
+| [issue-triage](.claude/skills/issue-triage/SKILL.md) | Issue の仕分け（再現・重さ・退行・行き先）と返事の書き方 |
 
 スキルは「書くときの指針」であり、ハーネスで強制するのは fmt・clippy・ShellCheck・テストの成否と、関数の doc コメント（ADR-0008）。
 同じ種類の違反が繰り返されたら、その時点で機械的な検査を足す。
@@ -39,6 +42,7 @@ Rust のコアをブラウザ（wasm）・CLI・サーバで共有する。全�
   モックのコードは `web/` へ TypeScript として移植してよい（ADR-0009）。ただし解析・モデル構築・図の操作は Rust のコアに置き、TS に写さない（暫定の TS コアは beta.1 で削除した。ADR-0016）。
   モックと同じ振る舞いを確かめるケースは `reference/golden/cases/` に足し、`node reference/tools/gen-golden.mjs` で再生成する。
 - **画面の言葉は、SysML v2 の構文を知らない人に合わせる**（ADR-0014）。トースト・ダイアログ・案内などの文言は [画面の言葉の手引き](docs/development/ui-writing.md) に従う。
+  文はコードに直接書かず、辞書（`web/src/locales/*.ftl`）に置いて `t("キー", 値)` で使う（ADR-0027。書き方は [文言の辞書](docs/development/l10n.md)）。
 - **プラグインとの契約は plugin-sdk に置く**（ADR-0004）。本リポジトリでプラグイン向けの型を独自に定義しない。
 - ADR に反する変更が必要なら、実装より先に ADR を追加・更新する PR を出す。
 
@@ -67,10 +71,13 @@ Rust のコアをブラウザ（wasm）・CLI・サーバで共有する。全�
 | 単体テスト絞り込み | `cargo test -p <crate> <name>` |
 | ハーネスのテスト | `tests/harness/node_modules/.bin/bats tests/harness/{unit,integration}` |
 | web のテスト | `npm test --prefix web`（単体・結合。コアのテストは Rust の wasm で動く）、`scripts/e2e.sh`（統合・UI。ブラウザは Docker の公式イメージで動かす。テスト名に要求 ID を書く） |
-| wasm のビルド（web のテスト・アプリの前に必要） | `scripts/build-wasm.sh` |
+| cli（MCP のサーバ）のテスト | `npm test --prefix cli`（単体・結合。コアは Rust の wasm で動く）。手元で動かすのは `node cli/src/main.ts mcp <フォルダ>`（図の書き出しは `node cli/src/main.ts export <フォルダ> …`）。配る形の組み立ては `scripts/build-cli.sh` |
+| wasm のビルド（web・cli のテスト、アプリの前に必要） | `scripts/build-wasm.sh` |
 | ゴールデン再生成 | `node reference/tools/gen-golden.mjs` |
+| カバレッジ・ミューテーションテスト・性能テスト・ファジング（時間がかかるので check.sh に入れない。週に 1 回 CI で動く） | `scripts/coverage.sh`、`scripts/mutation.sh rust\|web\|cli`、`cargo bench -p modelith-core`、`scripts/fuzz.sh`（nightly と cargo-fuzz が要る）（詳しくは [テスト](docs/development/testing.md) の「テストの質と速さを測る」） |
 | リリースの準備（版の書き換えとノートのひな形） | `scripts/release-prepare.sh <版>`（リリースノートの検査は `node web/tools/release-notes-cli.ts check [<版>]`） |
 | PR タイトル検証 | `scripts/check-pr-title.sh "<title>"` |
+| PR の大きさ（1000 行を超えたら注意だけ出す） | `scripts/check-pr-size.sh origin/dev` |
 | PR 向け先検証 | `scripts/check-pr-base.sh <base> <head>` |
 
 ## ハーネス（自動で動くもの）

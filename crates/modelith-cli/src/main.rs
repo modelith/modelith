@@ -6,8 +6,10 @@ mod report;
 use std::path::Path;
 use std::process::ExitCode;
 
-/// 使い方の 1 行。
-const USAGE: &str = "使い方: modelith check <フォルダ> | modelith --version";
+use modelith_core::Message;
+
+/// 使い方の 1 行の、文のコード（文は辞書の `cli-usage`）。
+const USAGE: &str = "cli.usage";
 
 /// コマンドラインの引数を見て、版を表示するか、検査するか、使い方を示す。標準出力・標準エラーに書く。
 ///
@@ -27,6 +29,8 @@ const USAGE: &str = "使い方: modelith check <フォルダ> | modelith --versi
 /// modelith check a b      → 同上
 /// ```
 fn main() -> ExitCode {
+    // コアの返す文（コードと値）を、文言の層の辞書で文にする（ADR-0027 §3）
+    modelith_core::message::set_renderer(modelith_messages::render);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
@@ -49,7 +53,7 @@ fn main() -> ExitCode {
             }
         },
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", Message::new(USAGE));
             ExitCode::from(2)
         }
     }

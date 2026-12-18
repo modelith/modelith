@@ -1,0 +1,4 @@
+{
+  "name": "example",
+  "plugins": { "org.example.a": { "enabled": true } }
+}

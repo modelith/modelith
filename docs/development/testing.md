@@ -157,6 +157,8 @@ CI の `check` ジョブが失敗すると、ワークフロー `CI reports`（`
   結果は `target/llvm-cov/html/`・`web/reports/coverage/`・`cli/reports/coverage/`。
 - **ミューテーションテスト。** Rust は cargo-mutants（`cargo install --locked cargo-mutants`）、web と cli は Stryker（`npm run mutation`。テストは Vitest だけで、e2e は動かさない）。
   生き残り（テストが気づかなかった変更）は、テストを足す候補。ただし、振る舞いが変わらない変更（同じ結果になる書き換え）も生き残るので、1 つずつ見て判断する。
+  Rust のテストは、`scripts/mutation.sh` がメモリに上限（既定 4 GiB、`MEMORY_LIMIT_MIB` で変える）をかけて動かす（`scripts/memory-limit-runner.sh` を cargo のテストの実行役にする）。
+  構文解析の繰り返しの条件を逆にする変異などは、テストが終わらずにメモリを取り続け、上限が無いと数秒でマシンのメモリを使い切る（CI ではジョブごと止まる）。上限があれば、そのテストだけが割り当てに失敗して止まり、殺せた変異として数える。
   Rust の全体は 1 台で 6 時間ほどかかる。手元では `cargo mutants -p modelith-core -f <ファイル>` のようにしぼるか、`--in-diff <差分>` で変えたところだけを試す。
   web と cli は、ファイルをその場で書き換えて試し、終わったら元に戻す（Stryker の inPlace。web と cli は互いのフォルダのファイルを読むので、別の場所に写せない）。途中で止めたら `git status` で元に戻っているかを確かめる。
   Stryker の設定は `web/stryker.config.json`・`cli/stryker.config.json`。値を変えるだけで結果が変わらない変更（静的な値の初期化。Stryker の static mutants）は、時間の大半を使うので試さない（`ignoreStatic`）。

@@ -5,6 +5,8 @@
 #   scripts/mutation.sh web                       web の TypeScript（Stryker。テストは Vitest だけで、e2e は動かさない）
 #   scripts/mutation.sh cli                       cli の TypeScript（Stryker）
 #
+# Rust のテストは、メモリの上限をかけて動かす（scripts/memory-limit-runner.sh。終わらない変異でマシンごと落ちないように）。
+#
 # とても時間がかかる（Rust の全体で 6 時間ほど）ので check.sh には入れず、手元と、
 # 定期的に動く Mutation ワークフロー（.github/workflows/mutation.yml）で動かす。
 # テストが気づかなかった変更（生き残り）があっても失敗にしない（割合の基準はまだ決めていない）。動かせなかったときだけ失敗にする。
@@ -29,6 +31,15 @@ case $target in
       [[ $shard =~ ^[0-9]+/[0-9]+$ ]] || { echo "ERROR: shard は <番号>/<数> の形にしてください（例: 0/8）" >&2; exit 1; }
       args+=(--shard "$shard")
       out="mutants.out-${shard%/*}"
+    fi
+    # 終わらずにメモリを取り続ける変異で、マシンごと落ちないよう、テストの実行に上限をかける（scripts/memory-limit-runner.sh）。
+    # 上限をかけられない環境（macOS など）では、注意だけ出して上限なしで動かす
+    host=$(rustc -vV | sed -n 's/^host: //p')
+    runner_var="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<<"$host")_RUNNER"
+    if (ulimit -v 4194304) 2>/dev/null; then
+      export "$runner_var=$PWD/scripts/memory-limit-runner.sh"
+    else
+      echo "注意: この環境ではテストのメモリに上限をかけられません。終わらない変異でメモリを使い切ることがあります" >&2
     fi
     status=0
     cargo mutants "${args[@]}" --output "$out" || status=$?

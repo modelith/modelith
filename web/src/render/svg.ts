@@ -1,16 +1,17 @@
 // 図の SVG マークアップを作る。画面表示と SVG 書き出しで共用し、色は関数 C で差し替える。
 
-import type { Family } from "../core";
-import { flowDetail, flowShape } from "./action-flow";
-import { esc } from "./escape";
-import { shownEdgeLabel, shownName } from "./labels";
+import { t } from "../l10n/index.ts";
+import type { Family } from "../core/types.ts";
+import { flowDetail, flowShape } from "./action-flow.ts";
+import { esc } from "./escape.ts";
+import { shownEdgeLabel, shownName, typeText } from "./labels.ts";
 import {
   boundaryBoxes, BOUNDARY, boxesOf, LANE_HEAD, laneRects, computeRoutes, DOT, endLabelPos, HEAD, keywordOf, LH, linesOf, noteTop, packageRects, pinPoint, pinsOf, regionSeparators, segmentMids, STATE_HEAD, stateSize, stateTitle,
   textWidth, type Box, type NodeBox, type Route,
-} from "./geometry";
-import { isPseudoState } from "./state-machine";
-import type { ViewLayout } from "./layout";
-import { phaseLabel, type ViewContent } from "./view-content";
+} from "./geometry.ts";
+import { isPseudoState } from "./state-machine.ts";
+import type { ViewLayout } from "./layout.ts";
+import { phaseLabel, type ViewContent } from "./view-content.ts";
 
 /** 色の名前（CSS 変数名から `--` を除いたもの）を値にする。 */
 export type ColorFn = (name: string) => string;
@@ -232,7 +233,9 @@ export function svgMarkup(C: ColorFn, content: ViewContent, L: ViewLayout, opts:
   }
   let ns = "", ps = "";
   for (const [, b] of box) if (!b.holds) ns += nodeMarkup(C, b, opts, F, MONO);
-  for (const [, b] of box) ps += pinsMarkup(C, b, opts, MONO);
+  // ポートの名前は、先に置いた名前と重なるなら記号の下へずらす（向かい合うポートの名前が重ならないように）
+  const labels: Box[] = [];
+  for (const [, b] of box) ps += pinsMarkup(C, b, opts, MONO, labels);
   // 選んだ線には、形を調整するつまみを要素の上に描く（F-VIEW-16）
   const selRoute = opts.interactive && opts.selEdge ? routes.get(opts.selEdge) : undefined;
   const hs = selRoute && opts.selEdge ? edgeHandles(C, opts.selEdge, selRoute) : "";
@@ -255,13 +258,13 @@ export function edgeHandles(C: ColorFn, id: string, rt: Route): string {
   const fill = `fill="${C("paper")}" stroke="${C("sel")}" stroke-width="1.5"`;
   const ends = (["f", "t"] as const).map((which, i) => {
     const p = (i === 0 ? rt.via[0] : rt.via[rt.via.length - 1]) ?? [0, 0];
-    return `<rect class="eh end" data-edge="${e}" data-end="${which}" x="${p[0] - 5}" y="${p[1] - 5}" width="10" height="10" ${fill}><title>端を別の縁へ付け替える</title></rect>`;
+    return `<rect class="eh end" data-edge="${e}" data-end="${which}" x="${p[0] - 5}" y="${p[1] - 5}" width="10" height="10" ${fill}><title>${esc(t("render-edge-end-hint"))}</title></rect>`;
   });
   const bends = rt.via
     .slice(1, -1)
-    .map((p, i) => `<circle class="eh bend" data-edge="${e}" data-bend="${i}" cx="${p[0]}" cy="${p[1]}" r="5.5" ${fill}><title>動かす・ダブルクリックで消す</title></circle>`);
+    .map((p, i) => `<circle class="eh bend" data-edge="${e}" data-bend="${i}" cx="${p[0]}" cy="${p[1]}" r="5.5" ${fill}><title>${esc(t("render-edge-bend-hint"))}</title></circle>`);
   const mids = segmentMids(rt.via, rt.pts).map(
-    (p, k) => `<circle class="eh mid" data-edge="${e}" data-mid="${k}" cx="${p[0]}" cy="${p[1]}" r="4" fill="${C("sel")}" fill-opacity=".55"><title>動かして曲がり角を足す</title></circle>`,
+    (p, k) => `<circle class="eh mid" data-edge="${e}" data-mid="${k}" cx="${p[0]}" cy="${p[1]}" r="4" fill="${C("sel")}" fill-opacity=".55"><title>${esc(t("render-edge-mid-hint"))}</title></circle>`,
   );
   return `<g class="ehandles">${[...ends, ...mids, ...bends].join("")}</g>`;
 }
@@ -318,8 +321,8 @@ function nodeMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, F: string, MONO: s
   s += `<rect width="4" height="${b.h}" fill="${C("k-" + fam)}" rx="${rx ? 2 : 0}"/>`;
   s += `<text x="${b.w / 2}" y="17" text-anchor="middle" font-size="10" fill="${C("ink2")}" font-family="${F}">${esc(`«${keywordOf(n)}»`)}</text>`;
   if (opts.phases && n.phase)
-    s += `<text x="${b.w}" y="-5" text-anchor="end" font-size="9" fill="${C("k-" + fam)}" font-family="${F}">${esc(phaseLabel(n.phase))}${n.phaseOwn ? "" : "（継承）"}</text>`;
-  const title = (n.short ? `<'${n.short}'> ` : "") + shownName(n.name) + (!n.isDef && n.entry.type ? ` : ${shownName(n.entry.type)}` : "");
+    s += `<text x="${b.w}" y="-5" text-anchor="end" font-size="9" fill="${C("k-" + fam)}" font-family="${F}">${esc(n.phaseOwn ? phaseLabel(n.phase) : t("render-phase-inherited", { phase: phaseLabel(n.phase) }))}</text>`;
+  const title = (n.short ? `<'${n.short}'> ` : "") + shownName(n.name) + (!n.isDef && n.entry.type ? ` : ${typeText(n.entry)}` : "");
   const tfs = title.length > 26 ? 11 : title.length > 21 ? 12 : 13;
   s += `<text x="${b.w / 2}" y="34" text-anchor="middle" font-size="${tfs}" font-weight="700" fill="${C("ink")}" font-family="${F}">${esc(title.length > 34 ? title.slice(0, 33) + "…" : title)}</text>`;
   if (L2.length) {
@@ -601,6 +604,42 @@ function junctionMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, F: string): st
   );
 }
 
+/** ポートの名前の文字の高さ（重なりを見るための見積もり）。 */
+const PORT_LABEL_H = 11;
+
+/**
+ * ポートの名前の幅の見積もり（等幅の 9.5px の文字）。
+ *
+ * @param name 画面に出す名前
+ * @returns 幅
+ * @example
+ * portLabelWidth("ab") // → 11.4
+ * portLabelWidth("")   // → 0（境界）
+ */
+export const portLabelWidth = (name: string): number => Math.max(textWidth(name) * (9.5 / 11), [...name].length * 5.7);
+
+/**
+ * ポートの名前を書く高さを決め、置いた場所を覚える。いつもの高さが、先に置いた名前と重なるなら、代わりの高さにする。
+ * 代わりの高さも重なるとき、代わりが無いときは、いつもの高さのままにする。
+ *
+ * @param placed 先に置いた名前の矩形。決めた場所を、ここに足す
+ * @param span 名前の左端と幅
+ * @param y いつもの高さ（文字の基線）
+ * @param other 代わりの高さ（文字の基線）。無ければ null
+ * @returns 決めた高さ（文字の基線）
+ * @example
+ * portLabelY([], { x: 0, w: 40 }, 100, 127)                              // → 100（重ならない）
+ * portLabelY([{ x: 30, y: 89, w: 40, h: 11 }], { x: 0, w: 40 }, 100, 127) // → 127（重なるので、代わりの高さ）
+ * portLabelY([{ x: 30, y: 89, w: 40, h: 11 }], { x: 0, w: 40 }, 100, null) // → 100（代わりが無い）
+ */
+export function portLabelY(placed: Box[], span: { x: number; w: number }, y: number, other: number | null): number {
+  const rect = (base: number): Box => ({ x: span.x, y: base - PORT_LABEL_H, w: span.w, h: PORT_LABEL_H });
+  const hits = (r: Box): boolean => placed.some((o) => r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h);
+  const chosen = hits(rect(y)) && other !== null && !hits(rect(other)) ? other : y;
+  placed.push(rect(chosen));
+  return chosen;
+}
+
 /**
  * 要素の接続点を SVG の文字列にする。ポート由来の接続点は記号と名前、自由な接続点は小さな丸で描く。
  * 操作できる図では、つかみやすいよう透明な当たり判定を重ねる。
@@ -609,14 +648,15 @@ function junctionMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, F: string): st
  * @param b 要素の矩形と、その接続点
  * @param opts 描き方（選択中の接続点・操作できるか）
  * @param MONO ポートの名前のフォント
+ * @param labels 先に置いたポートの名前の矩形。置いた名前を、ここに足す（重なる名前を、記号の下へずらすため）
  * @returns `<g class="pin" data-node="キー" data-pin="ID">…</g>` を接続点の数だけつないだ文字列。接続点が無ければ空文字列
  * @example
  * // A の上の縁の中央に自由な接続点 a1 があるとき（操作できない図）
- * pinsMarkup(CV, b, { view: "trace" }, "var(--mono)") // → '<g class="pin" data-node="A" data-pin="a1"><circle … r="3.6" …/></g>'
+ * pinsMarkup(CV, b, { view: "trace" }, "var(--mono)", []) // → '<g class="pin" data-node="A" data-pin="a1"><circle … r="3.6" …/></g>'
  * // 接続点が無いとき
- * pinsMarkup(CV, b, { view: "trace" }, "var(--mono)") // → ""
+ * pinsMarkup(CV, b, { view: "trace" }, "var(--mono)", []) // → ""
  */
-function pinsMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, MONO: string): string {
+function pinsMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, MONO: string, labels: Box[]): string {
   const n = b.n;
   let ps = "";
   for (const p of b.pins) {
@@ -626,9 +666,11 @@ function pinsMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, MONO: string): str
     ps += `<g class="pin" data-node="${esc(n.key)}" data-pin="${esc(p.id)}">`;
     if (p.port) {
       ps += portGlyph(q.x, q.y, q.nx, q.ny, p.port.dir, col, C("panel"), psel ? C("sel") : col, psel ? 2.4 : 1.3);
-      const lxp = q.nx ? q.x + q.nx * 9 : q.x + 9, lyp = q.nx ? q.y - 9 : q.ny > 0 ? q.y + 17 : q.y - 10;
       const anc = q.nx < 0 ? "end" : "start";
-      ps += `<text x="${lxp}" y="${lyp}" text-anchor="${anc}" font-size="9.5" fill="${C("ink2")}" stroke="${C("paper")}" stroke-width="3" paint-order="stroke" font-family="${MONO}">${esc(shownName(p.port.name))}</text>`;
+      const shown = shownName(p.port.name);
+      const lxp = q.nx ? q.x + q.nx * 9 : q.x + 9;
+      const lyp = portLabelY(labels, { x: anc === "end" ? lxp - portLabelWidth(shown) : lxp, w: portLabelWidth(shown) }, q.nx ? q.y - 9 : q.ny > 0 ? q.y + 17 : q.y - 10, q.nx ? q.y + 18 : null);
+      ps += `<text x="${lxp}" y="${lyp}" text-anchor="${anc}" font-size="9.5" fill="${C("ink2")}" stroke="${C("paper")}" stroke-width="3" paint-order="stroke" font-family="${MONO}">${esc(shown)}</text>`;
       if (opts.interactive) ps += `<rect x="${q.x - 11}" y="${q.y - 11}" width="22" height="22" fill="transparent"/>`;
     } else {
       ps += `<circle cx="${q.x}" cy="${q.y}" r="${psel ? 5 : 3.6}" fill="${psel ? C("sel") : col}" stroke="${C("panel")}" stroke-width="1"/>`;
@@ -704,7 +746,7 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
   s += `<text x="${g.x0 + 8}" y="${g.y0 + 16}" font-size="12" font-weight="700" fill="${C("ink")}" font-family="${F}">${esc(title)}</text>`;
   c.nodes.forEach((l, i) => {
     const x = i * SEQ.dx, sel = opts.sel === l.key || !!opts.selSet?.has(l.key);
-    const label = shownName(l.name) + (l.entry.type ? " : " + shownName(l.entry.type) : "");
+    const label = shownName(l.name) + (l.entry.type ? " : " + typeText(l.entry) : "");
     s +=
       `<g class="lifeline" data-key="${esc(l.key)}">` +
       `<line x1="${X(i)}" y1="${SEQ.h}" x2="${X(i)}" y2="${g.H}" stroke="${C("ink2")}" stroke-dasharray="5 4"/>` +
@@ -721,7 +763,7 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
     const y = seqRowY(row);
     const sel = opts.selEdge === e.id;
     const col = sel ? C("sel") : C("ink");
-    const lab = `${(e.idx ?? k) + 1}. ${e.label || "（名前なし）"}${e.type ? " : " + e.type : ""}`;
+    const lab = `${(e.idx ?? k) + 1}. ${e.label || t("render-unnamed")}${e.type ? " : " + e.type : ""}`;
     let d: string, lx: number;
     if (a === b) {
       d = `M${X(a)},${y} h46 v20 h-44`;
@@ -771,9 +813,13 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
   return { s, g };
 }
 
-/** 矢印などのマーカー定義。 */
+/**
+ * 矢印などのマーカー定義。
+ * ひし形（mDiamond）は線の始まりの端に付け、線の向きに描く。線は持ち主の箱の縁から出るので、ひし形は箱の外に出る
+ * （向きを逆にすると箱の中に入り、箱の下に隠れる）。
+ */
 export const DEFS =
-  `<marker id="mDiamond" viewBox="0 0 20 10" refX="1" refY="5" markerWidth="18" markerHeight="9" orient="auto-start-reverse"><path d="M1,5 L10,1 L19,5 L10,9 Z" style="fill:var(--ink2)"/></marker>` +
+  `<marker id="mDiamond" viewBox="0 0 20 10" refX="1" refY="5" markerWidth="18" markerHeight="9" orient="auto"><path d="M1,5 L10,1 L19,5 L10,9 Z" style="fill:var(--ink2)"/></marker>` +
   `<marker id="mOpen" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto"><path d="M1,1 L11,6 L1,11" fill="none" style="stroke:var(--ink2)" stroke-width="1.4"/></marker>` +
   `<marker id="mMsg" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto"><path d="M1,1 L11,6 L1,11 Z" style="fill:var(--ink)"/></marker>` +
   `<marker id="mBlock" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto"><path d="M1,1 L11,6 L1,11 Z" style="fill:var(--k-con)"/></marker>` +

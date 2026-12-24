@@ -1,0 +1,9 @@
+rules:
+  - id: req-satisfied
+    severity: warning
+    message: "{name} is not satisfied"
+    match:
+      kind: requirement def
+      name: "^R"
+    require:
+      incoming: satisfy

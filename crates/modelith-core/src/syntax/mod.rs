@@ -3,6 +3,7 @@
 //! 字句解析（`lexer`）→ 再帰下降（`grammar`、イベントを出す）→ 木の組み立て（この層、`rowan`）の順に進む。
 //! 木の文字列は入力と 1 文字も違わず、どんな入力でも panic しない。
 
+mod expr;
 mod grammar;
 mod kind;
 mod lexer;
@@ -13,6 +14,8 @@ pub use kind::{KEYWORDS, SyntaxKind, is_kerml_keyword, is_keyword};
 pub use lexer::{Token, tokenize};
 use parser::{ErrorAt, Event, Input, Parser};
 use rowan::{GreenNode, GreenNodeBuilder};
+
+use crate::Message;
 
 /// `rowan` に渡す言語の印。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,7 +41,7 @@ pub type SyntaxElement = rowan::SyntaxElement<SysmlLanguage>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyntaxError {
     pub offset: usize,
-    pub message: String,
+    pub message: Message,
 }
 
 /// 解析の結果。

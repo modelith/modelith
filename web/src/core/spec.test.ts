@@ -1185,6 +1185,67 @@ describe("KerML の宣言（KerML 8.2.3〜8.2.5。KerML は 0.3.0 以降）", ()
   });
 });
 
+describe("複数の型（FeatureTyping はカンマで複数書ける。TypedBy = DEFINED_BY FeatureTyping ( ',' FeatureTyping )*、8.2.2.6）", () => {
+  it("part x : A, B; は、A も B も型として読み、どちらにも型付けの線を引く", () => {
+    // Arrange
+    const text = "package P { part def A; part def B; part x : A, B; }";
+    // Act
+    const x = entry(text, "x");
+    // Assert
+    expect([x?.type, x?.moreTypes]).toEqual(["A", [{ name: "B" }]]);
+    expect(edges(text)).toEqual(["defined|x|A", "defined|x|B"]);
+    expect(problems(text)).toEqual([]);
+  });
+
+  it("2 つめの型が見つからないときも、1 つめと同じく知らせる", () => {
+    // Arrange
+    const text = "package P { part def A; part x : A, Nope; }";
+    // Act・Assert
+    expect(problems(text)).toEqual(["型「Nope」が見つかりません（x）"]);
+  });
+});
+
+describe("列挙値（EnumeratedValue = 'enum'? Usage、EnumerationBody、8.2.2.8）", () => {
+  it("enum def の本体の a = 1;（キーワードの無い列挙値）は、列挙値として読み、定義の式にしない", () => {
+    // Arrange
+    const text = "package P { enum def Level { enum low = 1; mid = 2; plain; } }";
+    // Act
+    const level = entry(text, "Level");
+    // Assert
+    expect(level?.enumValues).toEqual(["low", "mid", "plain"]);
+    expect(level?.exprs).toEqual([]);
+    expect([entry(text, "mid")?.kind, entry(text, "mid")?.value]).toEqual(["enum", "2"]);
+    expect(problems(text)).toEqual([]);
+  });
+
+  it("値を書いた列挙値も、フェーズの並びに数える（Phase の stage の型の列挙）", () => {
+    // Arrange
+    const text = "package P { metadata def Phase { attribute stage : K; } enum def K { enum Need = 1; enum Design = 2; } part def A { @Phase { stage = K::Design; } } }";
+    // Act
+    const M = build(parse(text));
+    // Assert
+    expect(M.phases).toEqual(["Need", "Design"]);
+    expect(M.nodes.find((n) => n.name === "A")?.phase).toBe("Design");
+  });
+});
+
+describe("絞り込み付きの import と package の直下の filter（FilterPackage = ImportDeclaration ( '[' OwnedExpression ']' )+、ElementFilterMember = 'filter' OwnedExpression ';'、8.2.2.5）", () => {
+  it("import Lib::*[@Safety][not @Draft]; と filter @Safety; を、エラーにも「まだ扱えない」にもせずに読む", () => {
+    // Arrange
+    const text = "package Lib { metadata def Safety; metadata def Draft; part def Brake { @Safety; } } package App { import Lib::*[@Safety][not @Draft]; filter @Safety; part b : Brake; }";
+    // Act・Assert
+    expect(problems(text)).toEqual([]);
+    expect(parse(text).errors).toEqual([]);
+  });
+
+  it("値の比較を含む絞り込みは、まだ扱えないことを知らせ、絞り込まずに取り込む", () => {
+    // Arrange
+    const text = "package Lib { part def Seat; } package App { import Lib::*[level > 1]; part s : Seat; }";
+    // Act・Assert
+    expect(problems(text)).toEqual(["インポート「Lib」の絞り込み「level > 1」はまだ扱えないため、絞り込まずに取り込みます（import の [ ]・filter）"]);
+  });
+});
+
 describe("「::」を含む引用名（Name と QualifiedName、8.2.2.3。引用名の中の「::」は区切りではない。#324）", () => {
   it("型・特殊化・関係の相手として、1 つの名前で解決する", () => {
     // Arrange
@@ -1222,7 +1283,49 @@ describe("流れの端の、型の定義のポート（FlowEnd の特徴の連�
   });
 });
 
-describe("本体の結果の式（ResultExpressionMember、8.2.2.19。ConditionalExpression、KerML 8.2.5.8）", () => {
+describe("値の式の文法（OwnedExpression、KerML 8.2.5.8。値の式 FeatureValue、8.2.2.6）", () => {
+  it("単位付きの値・本体付きの式・if の式・関数の呼び出しは、エラーにしない", () => {
+    // Arrange（BracketExpression・FunctionOperationExpression・CollectExpression・ConditionalExpression・InvocationExpression）
+    const text =
+      "package P { part def Car { attribute mass = 1500 [kg]; attribute speed = 10 [m/s] * 2; attribute total = parts->collect{ p | p.mass }->sum(); " +
+      "attribute doubled = xs.{ in i; i * 2 }; attribute lim = if a > 1 ? 2.0 else 3.0; attribute m = max(a, b + 1); attribute r = 1..*; } }";
+    // Act・Assert
+    expect(parse(text).errors).toEqual([]);
+  });
+
+  it("演算子の後に値が無い式・値の間に演算子が無い式・カンマの前後に値が無い式は、どこが壊れているかを知らせる", () => {
+    // Arrange
+    const broken = (value: string): string[] => parse(`package P { part def Car { attribute a = ${value}; } }`).errors.map((e) => e.msg);
+    // Act・Assert
+    expect(broken("1 +")).toEqual(["「+」の後に値がありません"]);
+    expect(broken("1 2")).toEqual(["「1」と「2」の間に演算子がありません"]);
+    expect(broken("f(a,)")).toEqual(["「,」の後に値がありません"]);
+    expect(broken("if a ? 1")).toEqual(["「if」の式に「else」がありません"]);
+    expect(broken("a.")).toEqual(["「.」の後に名前がありません"]);
+  });
+
+  it("壊れた式があっても、その宣言とほかの宣言は読む", () => {
+    // Arrange
+    const text = "package P { part def Car { attribute a = 1 +; attribute b = 2; } }";
+    // Act
+    const names = parse(text).entries.map((e) => e.name);
+    // Assert
+    expect(names).toEqual(["P", "Car", "a", "b"]);
+    expect(entry(text, "b")?.value).toBe("2");
+  });
+});
+
+describe("本体の式と絞り込みの式の文法（ResultExpressionMember、8.2.2.19。ElementFilterMember、8.2.2.5。式は KerML 8.2.5.8）", () => {
+  it("制約・計算・要求の本体の式と、filter の式は、エラーにしない", () => {
+    // Arrange
+    const text =
+      "package P { filter @Safety and Safety::isMandatory; constraint def C { in v : Real; v > 10 and v <= 20 } " +
+      "calc def K { in xs : Real[*]; return : Real; xs->collect { in i; i * 2 [kg] } } " +
+      "requirement r { attribute m : Real; assume constraint { m > 0 implies ok } require constraint { m <= 10 } } }";
+    // Act・Assert
+    expect(parse(text).errors).toEqual([]);
+  });
+
   it("if で始まる結果の式（ConditionalExpression）は、if のアクションではなく式として読む（#340）", () => {
     // Arrange（条件の後に ? があれば式。無ければ if のアクション（IfNode、8.2.2.17））
     const expression = "package P { calc def Abs { in a : Real; if a > 0 ? a else -a } }";
@@ -1231,6 +1334,52 @@ describe("本体の結果の式（ResultExpressionMember、8.2.2.19。Conditiona
     expect(parse(expression).errors).toEqual([]);
     expect(parse(action).errors).toEqual([]);
     expect(parse(action).entries.map((e) => e.name)).toEqual(expect.arrayContaining(["b", "c"]));
+  });
+
+  it("壊れた本体の式・絞り込みの式は、どこが壊れているかを知らせる", () => {
+    // Arrange
+    const messages = (text: string): string[] => parse(text).errors.map((e) => e.msg);
+    // Act・Assert
+    expect(messages("package P { constraint def C { in v : Real; v > 10 + } }")).toEqual(["「+」の後に値がありません"]);
+    expect(messages("package P { calc def K { in x : Real; x 2 } }")).toEqual(["「x」と「2」の間に演算子がありません"]);
+    expect(messages("package P { requirement r { require constraint { m <= } } }")).toEqual(["「<=」の後に値がありません"]);
+    expect(messages("package P { filter @A and @; }")).toEqual(["「@」の後に型の名前がありません"]);
+  });
+
+  it("名前が 2 つ続く書き出しは、種類の語の書き誤りとして知らせ、続く宣言は読む", () => {
+    // Arrange（BNF に、名前 2 つで始まる本体の要素は無い）
+    const text = "package P { part def Car { prt engine : Engine; part wheel; } }";
+    // Act
+    const got = parse(text);
+    // Assert
+    expect(got.errors.map((e) => e.msg)).toEqual(["「prt」という種類の要素はありません"]);
+    expect(got.entries.map((e) => e.name)).toContain("wheel");
+  });
+});
+
+describe("アクションと遷移の式の文法（IfNode・WhileLoopNode・ForLoopNode・NodeParameterMember、8.2.2.17。GuardExpressionMember、8.2.2.18。式は KerML 8.2.5.8）", () => {
+  it("条件・ガード・送るもの・代入する値の式は、エラーにしない", () => {
+    // Arrange
+    const text =
+      "package P { action def A { if x > 0 { action c; } else if x < -1 { action d; } while i < 10 { assign i := i + 1; } until i >= 5; " +
+      "for k in 1..3 { action r; } send S(1, x = 2) via p to q.r; accept s : S via p; } " +
+      "state def M { state a; state b; transition first a accept s : Sig if x > 0 and s.v == 1 then b; } }";
+    // Act・Assert
+    expect(parse(text).errors).toEqual([]);
+  });
+
+  it("壊れた条件・ガード・引数の式は、どこが壊れているかを知らせる", () => {
+    // Arrange
+    const inAction = (body: string): string[] => parse(`package P { action def A { ${body} } }`).errors.map((e) => e.msg);
+    // Act・Assert
+    expect(inAction("if x > { }")).toEqual(["「>」の後に値がありません"]);
+    expect(inAction("while i < { }")).toEqual(["「<」の後に値がありません"]);
+    expect(inAction("for k in 1 2 { }")).toEqual(["「1」と「2」の間に演算子がありません"]);
+    expect(inAction("send S(1,) to q;")).toEqual(["「,」の後に値がありません"]);
+    expect(inAction("assign a := 1 + ;")).toEqual(["「+」の後に値がありません"]);
+    expect(parse("package P { state def M { state a; state b; transition first a if x == then b; } }").errors.map((e) => e.msg)).toEqual([
+      "「==」の後に値がありません",
+    ]);
   });
 });
 
@@ -1244,6 +1393,28 @@ describe("関係の本体の注釈（RelationshipBody 8.2.2.2、Dependency 8.2.2
     expect(p?.doc).toBeUndefined();
     expect(edges(text)).toEqual(["dependency|A|B"]);
     expect(problems(text)).toEqual([]);
+  });
+
+  it("satisfy R by x { doc /* … */ @M; } の説明とメタデータを、外側の package のものにしない（注釈は、それを持つ要素を注釈する。AnnotatingMember 8.2.2.4、SatisfyRequirementUsage 8.2.2.21）", () => {
+    // Arrange
+    const text = "package P { part x; requirement def R; satisfy R by x { doc /* why */ @Mark; } }";
+    // Act
+    const p = entry(text, "P");
+    // Assert
+    expect(p?.doc).toBeUndefined();
+    expect(p?.meta).toBeUndefined();
+    expect(edges(text)).toEqual(["satisfy|x|R"]);
+    expect(problems(text)).toEqual([]);
+  });
+
+  it("流れ・順序・遷移の本体の説明も、外側の定義の説明にしない（FlowUsage 8.2.2.16、SuccessionAsUsage 8.2.2.13、TransitionUsage 8.2.2.18）", () => {
+    // Arrange
+    const text = "package P { part def A { doc /* about A */ part a; part b; flow from a to b { doc /* f */ } first a then b { doc /* s */ } } state def S { state p; state q; transition first p then q { doc /* t */ } } }";
+    // Act
+    const [a, s] = [entry(text, "A"), entry(text, "S")];
+    // Assert
+    expect(a?.doc).toBe("about A");
+    expect(s?.doc).toBeUndefined();
   });
 });
 
@@ -1485,5 +1656,23 @@ describe("メタクラスのライブラリの型（Systems Library の SysML・
     const ps = problems(text);
     // Assert
     expect(ps).toEqual([]);
+  });
+});
+
+describe("同じ名前空間の中の名前は区別できること（KerML 8.3.2.1.4 Namespace の validateNamespaceDistinguishability）", () => {
+  it("同じ持ち主の直下に同じ名前の要素が 2 つあれば、2 つめを問題にする（以前は何も出なかった。#326）", () => {
+    // Arrange
+    const text = "package P { part def A; part def A; }";
+    // Act
+    const ps = problems(text);
+    // Assert
+    expect(ps).toEqual(["「A」という名前は、「P」の中で既に使われています。どちらかの名前を変えてください"]);
+  });
+
+  it("別の持ち主の同じ名前と、名前を書かずに再定義した特性（:>> m）は問題にしない", () => {
+    // Arrange（:>> m の名前は、再定義する特性から借りたもの。8.2.2.6.2 の OwnedRedefinition）
+    const text = "package P { part def A { attribute m; } part def B :> A { attribute :>> m; attribute :>> m; } part def C { attribute m; } }";
+    // Act・Assert
+    expect(problems(text)).toEqual([]);
   });
 });

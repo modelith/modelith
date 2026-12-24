@@ -5,6 +5,7 @@ import { LocalFolderProvider } from "../files/local-folder";
 import { ProviderRegistry, type DirEntry, type FileRef } from "../files/types";
 import { AutoSaver, failureReason, type AutoSaveOutcome, type Timer } from "./autosave";
 import { kvDraftStore } from "./drafts";
+import { modelFiles } from "./project-files";
 import { kvSessionStore } from "./session";
 import { PROJECT_FILE, Workspace, suggestName } from "./workspace";
 
@@ -142,6 +143,41 @@ describe("Workspace: 無題の文書と名前を付けて保存（F-FILE-3・10�
     expect(next.list()[0]?.text).toBe("package U2;");
   });
 
+  it("戻した下書きは、未保存の変更があるものとして扱う（#326）", () => {
+    // Arrange（同値分割：書き換えた文書・作ったまま手を入れていない文書）
+    const s = setup();
+    const edited = s.ws.newUntitled("無題", "");
+    s.ws.setText(edited.key, "package U2;");
+    s.ws.newUntitled("取り込み", "package I;");
+    const next = new Workspace(new ProviderRegistry([s.local, s.browser]), s.drafts);
+    // Act
+    next.restoreDrafts();
+    // Assert
+    expect(next.list().map((d) => next.isDirty(d))).toEqual([true, true]);
+  });
+
+  it("手を入れていないと分かっているテキスト（サンプル）のままの下書きは、変更の無いものとして戻す（境界値。#326）", () => {
+    // Arrange（サンプルのまま・サンプルを 1 文字書き換えた）
+    const s = setup();
+    s.ws.newUntitled("sample", "package Sample;");
+    const changed = s.ws.newUntitled("sample2", "package Sample;");
+    s.ws.setText(changed.key, "package Sample2;");
+    const next = new Workspace(new ProviderRegistry([s.local, s.browser]), s.drafts);
+    // Act
+    next.restoreDrafts(["package Sample;"]);
+    // Assert
+    expect(next.list().map((d) => next.isDirty(d))).toEqual([false, true]);
+  });
+
+  it("保存した内容を空にして作った無題の文書は、初めから未保存の変更がある（#326）", () => {
+    // Arrange
+    const s = setup();
+    // Act
+    const doc = s.ws.newUntitled("読み込み", "package I;", "", "");
+    // Assert
+    expect(s.ws.isDirty(doc)).toBe(true);
+  });
+
   it("無題の文書を開いているフォルダに名前を付けて保存すると、以後はそのファイルの文書になり下書きから消える", async () => {
     // Arrange
     const s = setup();
@@ -272,7 +308,7 @@ describe("Workspace: 未保存の変更と競合（F-FILE-5・7・8）", () => {
     // Act
     const found = await s.ws.checkExternal();
     // Assert
-    expect(found).toEqual({ reloaded: [a.key], stale: [b.key] });
+    expect(found).toEqual({ reloaded: [a.key], stale: [b.key], removed: [] });
     expect(a.text).toBe("A theirs");
     expect(b.text).toBe("B edited");
     expect(b.stale).toBe(true);
@@ -288,7 +324,7 @@ describe("Workspace: 未保存の変更と競合（F-FILE-5・7・8）", () => {
     // Act
     const found = await s.ws.checkExternal();
     // Assert
-    expect(found).toEqual({ reloaded: [], stale: [] });
+    expect(found).toEqual({ reloaded: [], stale: [], removed: [] });
     expect(doc.stale).toBe(true);
   });
 
@@ -301,8 +337,96 @@ describe("Workspace: 未保存の変更と競合（F-FILE-5・7・8）", () => {
     // Act
     const found = await s.ws.checkExternal();
     // Assert
-    expect(found).toEqual({ reloaded: [], stale: [] });
+    expect(found).toEqual({ reloaded: [], stale: [], removed: [] });
     expect(notified).toBe(0);
+  });
+
+  it("他のアプリで消されたファイルの文書は、内容と配置を残して保存先の無い文書にし、下書きにも残す（F-FILE-8）", async () => {
+    // Arrange
+    const s = setup();
+    const { doc } = await openA(s);
+    s.ws.setLayout(doc.key, "L");
+    await s.root.removeEntry("a.sysml");
+    // Act
+    const found = await s.ws.checkExternal();
+    // Assert
+    expect(found).toEqual({ reloaded: [], stale: [], removed: [doc.key] });
+    expect(doc).toMatchObject({ ref: null, name: "a.sysml", text: "package A;", layout: "L", layoutHome: "none", version: null, stale: false });
+    expect(s.ws.isDirty(doc)).toBe(true);
+    expect(s.drafts.load().drafts).toEqual([{ name: "a.sysml", text: "package A;", layout: "L" }]);
+    expect(s.ws.folder()!.entries).toEqual([]);
+  });
+
+  it("消されたファイルの文書は、もう一度確かめても知らせない。未保存の変更も残す（境界値: 2 回目）", async () => {
+    // Arrange
+    const s = setup();
+    const { doc } = await openA(s);
+    s.ws.setText(doc.key, "A edited");
+    await s.root.removeEntry("a.sysml");
+    await s.ws.checkExternal();
+    // Act
+    const found = await s.ws.checkExternal();
+    // Assert
+    expect(found).toEqual({ reloaded: [], stale: [], removed: [] });
+    expect(doc.text).toBe("A edited");
+  });
+
+  it("仮に開いていた文書のファイルが消されたら、開いたままにする（次のファイルと置き換えない）", async () => {
+    // Arrange
+    const s = setup();
+    s.root.put("a.sysml", "package A;");
+    s.root.put("b.sysml", "package B;");
+    await s.ws.openFolder(s.local);
+    const a = await s.ws.openRef(fileIn(s.ws.folder()!.entries, "a.sysml"), { preview: true });
+    await s.root.removeEntry("a.sysml");
+    // Act
+    await s.ws.checkExternal();
+    await s.ws.openRef(fileIn(s.ws.folder()!.entries, "b.sysml"), { preview: true });
+    // Assert
+    expect(s.ws.list().map((d) => d.name)).toEqual(["a.sysml", "b.sysml"]);
+    expect(a.preview).toBeUndefined();
+  });
+
+  it("消されたのではなく、読めないだけのファイルは、そのままにする（異常系）", async () => {
+    // Arrange
+    const s = setup();
+    const { file, doc } = await openA(s);
+    file.getFile = async () => {
+      throw new DOMException("denied", "NotAllowedError");
+    };
+    // Act
+    const found = await s.ws.checkExternal();
+    // Assert
+    expect(found).toEqual({ reloaded: [], stale: [], removed: [] });
+    expect(doc.ref).not.toBeNull();
+  });
+
+  it("他のアプリで足された・消されたファイルとフォルダを、一覧とモデルに反映して知らせる（F-FILE-8）", async () => {
+    // Arrange
+    const s = setup();
+    s.root.put("old.sysml", "package Old;");
+    await openA(s);
+    let notified = 0;
+    s.ws.subscribe(() => notified++);
+    // Act
+    s.root.put("lib/new.sysml", "package New;");
+    await s.root.removeEntry("old.sysml");
+    await s.ws.checkExternal();
+    // Assert
+    expect(modelFiles(s.ws.folder()!.entries).map((r) => r.path).sort()).toEqual(["a.sysml", "lib/new.sysml"]);
+    expect([...s.ws.projectTexts().keys()].sort()).toEqual(["a.sysml", "lib/new.sysml"]);
+    expect(notified).toBe(1);
+  });
+
+  it("フォルダごと消えていたら、一覧は前のままにする（異常系）", async () => {
+    // Arrange
+    const s = setup();
+    await openA(s);
+    s.root.removed = true;
+    // Act
+    await s.ws.checkExternal();
+    // Assert
+    expect(modelFiles(s.ws.folder()!.entries).map((r) => r.path)).toEqual(["a.sysml"]);
   });
 
   it("編集し始めたときに確かめ、他のアプリで変わっていれば印を付けて知らせる（F-FILE-18、正常系）", async () => {
@@ -1327,6 +1451,78 @@ describe("Workspace: フォルダのファイルを 1 つのモデルにする�
     await s.ws.checkExternal();
     // Assert
     expect(s.ws.projectTexts().get("parts.sysml")).toBe("package Parts { part def Car; }");
+  });
+
+  it("ほかのファイルの書き換え：開いていないファイルは開いて未保存にし、表示中の文書は変えない（ADR-0021）", async () => {
+    // Arrange
+    const s = setup();
+    const parts = s.root.put("parts.sysml", "package Parts;");
+    const { doc: a } = await openA(s);
+    // Act
+    const done = await s.ws.rewriteInFolder([{ path: "parts.sysml", text: "package Parts2;" }]);
+    // Assert（ディスクには書かない）
+    const doc = done[0]!.doc;
+    expect(done.map((d) => d.before)).toEqual(["package Parts;"]);
+    expect(doc).toMatchObject({ name: "parts.sysml", text: "package Parts2;", savedText: "package Parts;" });
+    expect(s.ws.isDirty(doc)).toBe(true);
+    expect(doc.preview).toBeUndefined();
+    expect(s.ws.active()?.key).toBe(a.key);
+    expect(parts.content).toBe("package Parts;");
+    expect(s.ws.projectTexts().get("parts.sysml")).toBe("package Parts2;");
+  });
+
+  it("ほかのファイルの書き換え：開いている文書は、未保存の変更を残したまま今のテキストを置き換え、仮に開いた印を外す", async () => {
+    // Arrange
+    const s = setup();
+    s.root.put("parts.sysml", "package Parts;");
+    await openA(s);
+    const parts = await s.ws.openRef(fileIn(s.ws.folder()!.entries, "parts.sysml"), { preview: true });
+    // Act
+    const done = await s.ws.rewriteInFolder([{ path: "parts.sysml", text: "package Parts2;" }]);
+    // Assert
+    expect(done).toEqual([{ doc: parts, before: "package Parts;" }]);
+    expect(parts.text).toBe("package Parts2;");
+    expect(parts.preview).toBeUndefined();
+    expect(s.ws.list()).toHaveLength(2);
+  });
+
+  it("ほかのファイルの書き換え：読めないファイルがあれば、どれも書き換えず、開いたファイルも残さない（異常系）", async () => {
+    // Arrange
+    const s = setup();
+    s.root.put("parts.sysml", "package Parts;");
+    await openA(s);
+    // Act
+    const act = s.ws.rewriteInFolder([{ path: "parts.sysml", text: "package Parts2;" }, { path: "gone.sysml", text: "x" }]);
+    // Assert
+    await expect(act).rejects.toThrow("「gone.sysml」を読めないため、ほかのファイルの参照を書き換えられません");
+    expect(s.ws.list().map((d) => d.name)).toEqual(["a.sysml"]);
+    expect(s.ws.projectTexts().get("parts.sysml")).toBe("package Parts;");
+  });
+
+  it("ほかのファイルの書き換え：開いていないファイルが他のアプリで変わっていたら、書き換えない（異常系）", async () => {
+    // Arrange
+    const s = setup();
+    const parts = s.root.put("parts.sysml", "package Parts;");
+    await openA(s);
+    parts.externalWrite("package Theirs;");
+    // Act
+    const act = s.ws.rewriteInFolder([{ path: "parts.sysml", text: "package Parts2;" }]);
+    // Assert
+    await expect(act).rejects.toThrow("「parts.sysml」が他のアプリで変更されています。フォルダの一覧を更新してから、もう一度お試しください");
+    expect(s.ws.list().map((d) => d.name)).toEqual(["a.sysml"]);
+  });
+
+  it("ほかのファイルの書き換え：フォルダを開いていなければ断る。書き換えるものが無ければ何も変えない（境界値）", async () => {
+    // Arrange
+    const closed = setup();
+    const s = setup();
+    await openA(s);
+    // Act
+    const act = closed.ws.rewriteInFolder([{ path: "a.sysml", text: "x" }]);
+    const none = await s.ws.rewriteInFolder([]);
+    // Assert
+    await expect(act).rejects.toThrow("フォルダが開かれていません");
+    expect(none).toEqual([]);
   });
 
   it("保存した文書は、閉じた後も保存した中身をモデルに入れる", async () => {

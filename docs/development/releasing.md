@@ -24,6 +24,7 @@
 4. PR（`chore(release): v<版>`）を `dev` に向けて出し、CI グリーンで Squash merge する。
    マージすると「Release draft」ワークフローが動き、`dev` のマージコミットを対象に、リリースの下書き（プレリリース）を作る。
 5. メンテナが下書きを確かめ、「Publish release」を押す。このときタグ `v<版>` が作られ、`.github/workflows/pages.yml` が Web アプリを GitHub Pages に公開する（下の「公開先」）。
+   公開が済むと「Preview fix notice」（`.github/workflows/preview-fix-notice.yml`）が、前のプレビュー版からこの版までの PR の本文の `Fixes #番号` で閉じた Issue に、プレビュー版で確かめてほしいと書く（`scripts/notify-preview-fixes.sh`。知らせ済み・メンテナが出した Issue には書かない）。
 6. 公開後、公開した版が出るはずの URL で、画面左上のメニューの「ヘルプ」のバージョンを確かめ、[リリース計画](release-plan.md) のその行に「（公開済み）」を足す。
 
 エージェントは 1〜4 と 6 を行い、5 の公開だけをメンテナに頼む（[release スキル](../../.claude/skills/release/SKILL.md)）。
@@ -65,6 +66,7 @@
 - 版の選び方は `web/tools/channels.ts`。人は選ばず、公開済みのリリースのタグから決まる。
 - 版ごとのアプリは、系列ごとに 1 回だけ、そのタグの中身をそのタグの `.nvmrc` の Node.js でテストして組み立て（`scripts/pages-build-one.sh`）、そのリリースに `modelith-web-<系列>.tar.gz` として添付する。
   公開済みの版は後から直せないので、落ちたテストは 1 回だけやり直す。
+  系列（`MODELITH_CHANNEL`）を渡して組み立てるので、利用状況の報告（ADR-0026）では、その系列を名乗る（系列を渡さないビルドは「そのほか」）。
 - 公開は、添付したアプリを並べるだけ（`scripts/pages-assemble.sh`）。古い版を作り直したり、テストし直したりしない。添付が無い版だけ、その場で作って添付する。
 - リリース候補版とプレビュー版は、ブラウザの保存領域（前回の続き・下書き・設定・プラグインの許可）を安定版と分ける（`@rc`・`@preview` を付けた名前）。
 - 公開は、必ず `dev` の `.github/workflows/pages.yml` の定義で行う。リリースを公開すると、タグのコミットの `pages.yml` が `dev` の定義を起動する。
@@ -72,6 +74,60 @@
   そうしたタグ（`v0.2.0-beta.2` 以前）を公開したときは、Actions の「Pages」を `dev` から手動で起動する。
 - 公開し直すとき（添付の作り直しを含む）も、Actions の「Pages」を `dev` から手動で起動する。作り直したい版は、その添付を消してから起動する。
 - 正式版や候補を取り下げるときは、そのリリースを下書きに戻してから、「Pages」を起動する。選び直しで 1 つ前の版に戻る。
+
+## CLI と MCP のサーバのパッケージ
+
+リリースを公開すると、`.github/workflows/release-cli.yml` が、そのタグの中身から npm のパッケージ `modelith-cli`（[ADR-0028](../adr/0028-npm-package-names.md)）を組み立て、
+動くことを確かめてから（`scripts/build-cli.sh --smoke`）、リリースに `modelith-cli-<版>.tgz` を添付する（`scripts/release-cli.sh`）。
+
+- 版は、本体と同じ（`scripts/release-prepare.sh` が `cli/package.json` も書き換える）。タグの版と違うときは、添付しない。
+- 添付し直すとき（組み立てに失敗した・添付を消したとき）は、Actions の「Release CLI」を、タグを渡して手で動かす。その版がもう npm で公開されていれば、npm に置くのは飛ばす（公開済みの版は置き直せない）。
+- 添付した `.tgz` は、npm のレジストリを使わずに入れられる：`npm install -g https://github.com/modelith/modelith/releases/download/v<版>/modelith-cli-<版>.tgz`。
+
+### npm のレジストリへの公開
+
+npm への公開は、2 段階で行う（ADR-0028 の 3）。
+
+1. 同じワークフローが、添付したのと同じ `.tgz` を、npm に「置く」（`scripts/release-cli-npm.sh`。`npm stage publish`）。置いただけでは公開されない。
+   印（dist-tag）は、プレリリース版は `next`、正式版は `latest`。
+2. メンテナが、npm のパッケージのページ（<https://www.npmjs.com/package/modelith-cli>）で置かれた版を見て、2 段階認証をして承認する。承認すると公開される。
+   手元のコマンドでもできる：`npm stage list modelith-cli` で一覧、`npm stage approve <ID>` で承認、`npm stage reject <ID>` で取り下げ。
+
+置き直すとき（置くのに失敗した・取り下げたとき）は、Actions の「Release CLI」を、タグを渡して手で動かす。同じ版を 2 回は置けないので、置いたままの版は、先に取り下げる。
+
+#### 初期設定（一度だけ）
+
+ワークフローは鍵を持たず、npm との結び付け（Trusted Publishing）で入る。結び付けは、npm にパッケージがあってからでないと登録できないので、最初の 1 回だけは、メンテナが手元から公開する。
+npm のコマンドは 11.15.0 以上を使う（`npm install -g npm@latest`）。トークンや合言葉を、リポジトリ・Issue・チャットに書かない。
+
+1. 最初の版を公開する。リリースに添付された `.tgz`（ワークフローが組み立てたもの）を取ってきて、そのまま出す。手元で組み立てたものは出さない。
+
+   ```bash
+   npm login
+   curl -LO https://github.com/modelith/modelith/releases/download/v<版>/modelith-cli-<版>.tgz
+   npm publish ./modelith-cli-<版>.tgz --tag next   # 正式版なら --tag latest
+   ```
+
+   正式版がまだ無いときは、npm が最初の版に `latest` も付けるので、`latest` を仮の置き場の版に向け直し、注意書きを付ける（ADR-0028 の 3）。
+   仮の置き場の版（`0.0.0-stage`）は、npm のサイトでパッケージの名前を先に取ったときにできる。無ければ、この手順は飛ばす。
+
+   ```bash
+   npm dist-tag add modelith-cli@0.0.0-stage latest
+   npm deprecate modelith-cli@0.0.0-stage "There is no stable release of modelith-cli yet. Use the preview: npx modelith-cli@next"
+   npm view modelith-cli dist-tags   # latest が 0.0.0-stage、next が出した版になっていること
+   ```
+
+   正式版を `--tag latest` で出すと、`latest` はその版に移る。仮の置き場の版と注意書きは、残したままでよい。
+
+2. 結び付けを登録する。「置く」ことだけを許す（`--allow-publish` は付けない）。
+
+   ```bash
+   npm trust github modelith-cli --repo modelith/modelith --file release-cli.yml --allow-stage-publish
+   ```
+
+   npm の画面でもできる（パッケージのページ → Settings → Trusted Publisher）。
+3. npm のパッケージの Settings（パッケージの公開の権限の欄）で、「Require two-factor authentication and disallow tokens」を選ぶ（トークンでは公開できなくする）。
+4. GitHub のリポジトリの Settings → Secrets and variables → Actions → Variables に、`NPM_STAGE_PUBLISH` = `true` を足す。これが無い間、ワークフローは npm の段を飛ばす。
 
 ## GitHub Pages の初期設定（一度だけ）
 
@@ -86,9 +142,15 @@
 
 ## 安定版のパッチ
 
-修正を出すのは最新の系列だけ（ADR-0022）。
+修正を出すのは最新の系列だけ（ADR-0022）。パッチに rc は使わない（[ADR-0030](../adr/0030-patch-releases-without-rc.md)）。
 
-- 候補が進んでいないときは、`main` で `fix/*` を直し、上の「正式版を出す」と同じ手順で `X.Y.(Z+1)` を出す。rc を経るかはメンテナが決める。
+- 候補が進んでいないときは、次の順に `X.Y.(Z+1)` を出す（ADR-0030 の 2）。
+  1. `fix/*` を `dev` に入れ、その修正を含むプレビュー版を公開する。
+  2. 公開から 7 日たち、その修正に関わる報告が無いことを確かめる。
+  3. メンテナが写すと決めた修正を、`main` から作った `fix/patch-X.Y.Z` に `git cherry-pick -x` で写し、`main` に向けて PR を出す（メンテナの許可、マージコミット）。本文に、元の PR を並べる。
+     この PR では「Backport check」（`scripts/check-backport.sh`）が、各コミットが `dev` のコミットを `-x` で写したものか、それを含むプレビュー版の公開から 7 日たっているかを確かめる。
+  4. 上の「正式版を出す」の 2・3 と同じ手順で `X.Y.(Z+1)` を出し、`main` を `dev` に戻す。
+- データを失う不具合・安全の問題で 7 日待てないとき、または安定版にしかない不具合のときは、メンテナの判断で `main` から作った `fix/*` で直す。rc は出さず、公開しない確認用の組み立てをメンテナが手元で確かめてから出す（ADR-0030 の 3）。組み立ては、`main` に向けた PR で CI の「Check build」（`.github/workflows/check-build.yml`）が作り、ワークフローの成果物 `modelith-web-check-pr<番号>` に置く（14 日で消える）。この PR には、メンテナが `patch-exception` のラベルを付ける（付けたのがメンテナのときだけ、Backport check が通す）。
 - 候補が進んでいる間は、その候補に入れて、次の正式版で届ける。データを失う不具合や安全の問題で待てないときだけ、メンテナの判断で安定版のタグから一時的なブランチを作って出す。
 
 ## リリースノート
@@ -101,5 +163,5 @@
 4. `## <前の版> をお使いの方へ`（任意）：保存形式の変更など、前の版から移る人への注意
 5. ご注意・商標・ライセンス（決まった部分。`web/tools/release-notes.ts` の `FOOTER`）
 
-形は `scripts/check.sh` が検査する（`release-notes-cli.ts check`）。書き方の細則は [release スキル](../../.claude/skills/release/SKILL.md)。
+形は `scripts/check.sh` が検査する（`release-notes-cli.ts check`）。パッチ（`X.Y.Z` で Z ≥ 1）は、段階を付けた版と、「新しい機能」「改善」の節を検査で落とす（ADR-0030）。`release-prepare.sh` も、段階を付けたパッチの版では止まる。書き方の細則は [release スキル](../../.claude/skills/release/SKILL.md)。
 公開済みの版の本文を直すときは、ファイルを直す PR をマージしてから「Release draft」を版を渡して手で起動する（本文だけを差し替える）。

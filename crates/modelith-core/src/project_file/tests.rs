@@ -13,11 +13,30 @@ fn project_of(text: &str) -> ProjectFile {
 }
 
 /// 問題を「重さ 行:列 文」の 1 行ずつにする。
+/// 文は、辞書を通さない決まった形（`コード{名前=値}`）になる（コアのテストは、文ではなくコードと値で確かめる。ADR-0027 §3）。
 fn problems_of(text: &str) -> Vec<String> {
     parse(text)
         .problems
         .iter()
         .map(|p| format!("{:?} {}:{} {}", p.severity, p.line, p.column, p.message))
+        .collect()
+}
+
+/// 読み取れなかった理由を添えた誤り（「書式にエラーがあるため読み込めません（JSON：理由）」）の、位置と文。
+/// 文は、文ではなくコードと値で比べる（ADR-0027 §3）。
+fn bad_json(line: u32, column: u32, reason: &'static str) -> (Severity, u32, u32, Message) {
+    let message = Message::new("read-error.format")
+        .arg("format", "JSON")
+        .arg_message("reason", Message::new(reason));
+    (Severity::Error, line, column, message)
+}
+
+/// 問題の、重さ・位置・文（コードと値）。
+fn coded_problems_of(text: &str) -> Vec<(Severity, u32, u32, Message)> {
+    parse(text)
+        .problems
+        .into_iter()
+        .map(|p| (p.severity, p.line, p.column, p.message))
         .collect()
 }
 
@@ -97,8 +116,8 @@ fn parse_keeps_unknown_keys_and_warns_with_their_positions() {
     assert_eq!(
         problems_of(text),
         vec![
-            "Warning 3:3 不明な項目「rules」があります。削除せずに残します",
-            "Warning 4:26 プラグイン「jp.a」の設定に、不明な項目「color」があります。削除せずに残します",
+            "Warning 3:3 project.key-unknown{key=rules}",
+            "Warning 4:26 project.plugin-key-unknown{id=jp.a, key=color}",
         ]
     );
 }
@@ -118,6 +137,17 @@ fn parse_then_to_text_round_trips_unknown_keys() {
     );
 }
 
+#[test]
+fn parse_then_to_text_keeps_numbers_in_unknown_keys_exact() {
+    // Arrange（ファジングで見つかった入力：220E+22 は、速いが丸めの甘い読み方では 2.1999999999999997e24 になる）
+    let text = r#"{"x":{"n":220E+22,"m":0.1}}"#;
+    // Act
+    let written = to_text(&project_of(text));
+    // Assert（書き戻しても、数は変わらない）
+    assert_eq!(project_of(&written), project_of(text));
+    assert!(written.contains("\"n\": 2.2e+24"), "{written}");
+}
+
 // --- parse: 異常系 ---
 
 #[test]
@@ -128,10 +158,7 @@ fn parse_rejects_empty_text() {
     let results: Vec<Vec<String>> = inputs.iter().map(|t| problems_of(t)).collect();
     // Assert
     for r in results {
-        assert_eq!(
-            r,
-            vec!["Error 1:1 中身が空です。少なくとも { } と書いてください"]
-        );
+        assert_eq!(r, vec!["Error 1:1 project.empty{}"]);
     }
     assert_eq!(parse("").project, None);
 }
@@ -145,10 +172,8 @@ fn parse_reports_invalid_json_at_its_line_and_column() {
     // Assert（列は UTF-16 の単位で数える：「給水」は 2 単位）
     assert_eq!(parsed.project, None);
     assert_eq!(
-        problems_of(text),
-        vec![
-            "Error 2:16 書式にエラーがあるため読み込めません（JSON：項目の間の「,」か、閉じる「}」が足りません）"
-        ]
+        coded_problems_of(text),
+        [bad_json(2, 16, "read-error.expected-comma-or-brace")]
     );
 }
 
@@ -157,14 +182,9 @@ fn parse_reports_unclosed_object() {
     // Arrange（境界値: 開いただけ）
     let text = "{";
     // Act
-    let problems = problems_of(text);
+    let problems = coded_problems_of(text);
     // Assert
-    assert_eq!(
-        problems,
-        vec![
-            "Error 1:1 書式にエラーがあるため読み込めません（JSON：途中で終わっています。閉じる括弧や「\"」が足りません）"
-        ]
-    );
+    assert_eq!(problems, [bad_json(1, 1, "read-error.eof")]);
 }
 
 #[test]
@@ -175,10 +195,7 @@ fn parse_rejects_a_top_level_that_is_not_an_object() {
     let parsed = parse(text);
     // Assert
     assert_eq!(parsed.project, None);
-    assert_eq!(
-        problems_of(text),
-        vec!["Error 1:1 一番外側を { } で囲んでください（JSON のオブジェクト）"]
-    );
+    assert_eq!(problems_of(text), vec!["Error 1:1 project.not-object{}"]);
 }
 
 #[test]
@@ -192,8 +209,8 @@ fn parse_reports_wrong_types_at_the_keys() {
     assert_eq!(
         problems_of(text),
         vec![
-            "Error 2:3 プロジェクト名（name）は、文字列を \" \" で囲んで書いてください",
-            "Error 3:3 プラグインの一覧（plugins）は { } で囲んで書いてください",
+            "Error 2:3 project.name-not-string{}",
+            "Error 3:3 project.plugins-not-object{}",
         ]
     );
 }
@@ -208,9 +225,9 @@ fn parse_reports_wrong_types_inside_a_plugin() {
     assert_eq!(
         problems,
         vec![
-            "Error 1:14 プラグイン「a」の設定は { } で囲んで書いてください",
-            "Error 1:28 プラグイン「b」のバージョン（version）は、文字列を \" \" で囲んで書いてください（例：\"0.2.0\"）",
-            "Error 1:42 プラグイン「b」の有効・無効（enabled）は true か false で書いてください",
+            "Error 1:14 project.plugin-not-object{id=a}",
+            "Error 1:28 project.plugin-version-not-string{id=b}",
+            "Error 1:42 project.plugin-enabled-not-boolean{id=b}",
         ]
     );
 }
@@ -358,8 +375,7 @@ fn update_plugin_refuses_to_change_an_entry_that_is_not_there() {
     let off = update_plugin(text, "jp.x", &PluginChange::SetEnabled { enabled: false });
     let removed = update_plugin(text, "jp.x", &PluginChange::Remove);
     // Assert
-    let expected =
-        Err("プロジェクトの設定（modelith.json）に、プラグイン「jp.x」がありません".to_owned());
+    let expected = Err(Message::new("project.plugin-missing").arg("id", "jp.x"));
     assert_eq!((off, removed), (expected.clone(), expected));
 }
 
@@ -372,7 +388,10 @@ fn update_plugin_refuses_a_broken_file_with_its_line() {
     // Assert
     assert_eq!(
         out,
-        Err("プロジェクトの設定（modelith.json）にエラーがあるため、変更できません。2 行目 3 文字目：プロジェクト名（name）は、文字列を \" \" で囲んで書いてください".to_owned())
+        Err(Message::new("project.cannot-change-at")
+            .arg("line", "2")
+            .arg("column", "3")
+            .arg_message("reason", Message::new("project.name-not-string")))
     );
 }
 
@@ -391,7 +410,7 @@ fn update_plugin_refuses_to_add_a_malformed_id() {
     // Assert
     assert_eq!(
         out,
-        Err("プラグインの ID「../x」の形が正しくありません".to_owned())
+        Err(Message::new("project.plugin-id-invalid").arg("id", "../x"))
     );
 }
 
@@ -447,9 +466,7 @@ fn parse_rejects_a_level_that_is_not_a_string() {
     assert_eq!(parsed.project, None);
     assert_eq!(
         problems_of(text),
-        vec![
-            "Error 3:5 知らせ「unsupported」の重さは、\"error\"・\"warning\"・\"info\"・\"off\" のどれかで書いてください",
-        ]
+        vec!["Error 3:5 project.level-invalid{kind=unsupported}",]
     );
 }
 
@@ -465,9 +482,7 @@ fn parse_keeps_a_level_value_this_version_does_not_know() {
     assert_eq!(project.levels.get("unsupported"), Some(&Level::Off));
     assert_eq!(
         problems_of(text),
-        vec![
-            "Warning 4:5 知らせ「trace.verify」の重さは、この版の知らない値です。この版では既定の重さにし、削除せずに残します",
-        ]
+        vec!["Warning 4:5 project.level-value-unknown{kind=trace.verify}",]
     );
     assert_eq!(to_text(&project), text);
 }
@@ -479,10 +494,7 @@ fn parse_rejects_levels_that_are_not_an_object() {
     // Act
     let problems = problems_of(text);
     // Assert
-    assert_eq!(
-        problems,
-        vec!["Error 1:3 知らせの重さ（levels）は { } で囲んで書いてください"]
-    );
+    assert_eq!(problems, vec!["Error 1:3 project.levels-not-object{}"]);
 }
 
 #[test]
@@ -495,9 +507,7 @@ fn parse_keeps_an_unknown_level_kind_and_warns() {
     assert_eq!(project.levels.get("trace.verfy"), Some(&Level::Off));
     assert_eq!(
         problems_of(text),
-        vec![
-            "Warning 2:15 知らせの重さ（levels）に、不明な種類「trace.verfy」があります。削除せずに残します"
-        ]
+        vec!["Warning 2:15 project.level-kind-unknown{kind=trace.verfy}"]
     );
 }
 
@@ -526,13 +536,18 @@ fn update_level_none_returns_to_the_default_and_drops_an_empty_levels() {
 fn update_level_refuses_a_broken_file_with_its_line() {
     // Act
     let r = update_level("{", "unsupported", Some(Level::Off));
-    // Assert（異常系）
-    let reason = r.expect_err("誤りのある設定は書き換えない");
-    assert!(
-        reason.starts_with(
-            "プロジェクトの設定（modelith.json）にエラーがあるため、変更できません。1 行目 "
-        ),
-        "{reason}"
+    // Assert（異常系：最初の誤りの行・列と、その文を添える）
+    assert_eq!(
+        r,
+        Err(Message::new("project.cannot-change-at")
+            .arg("line", "1")
+            .arg("column", "1")
+            .arg_message(
+                "reason",
+                Message::new("read-error.format")
+                    .arg("format", "JSON")
+                    .arg_message("reason", Message::new("read-error.eof"))
+            ))
     );
 }
 
@@ -541,14 +556,8 @@ fn a_comment_is_reported_as_not_allowed() {
     // Arrange（異常系：JSON にはコメントを書けない。行・列と、コメントが書けないことを示す。#266）
     for text in ["{\n  // memo\n  \"name\": \"x\"\n}", "{\n  /* memo */\n}"] {
         // Act
-        let got = problems_of(text);
+        let got = coded_problems_of(text);
         // Assert
-        assert_eq!(
-            got,
-            vec![
-                "Error 2:3 書式にエラーがあるため読み込めません（JSON：コメント（// や /* */）は書けません）"
-            ],
-            "{text}"
-        );
+        assert_eq!(got, [bad_json(2, 3, "read-error.comment")], "{text}");
     }
 }

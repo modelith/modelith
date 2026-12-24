@@ -15,9 +15,11 @@ use std::cell::Cell;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Message;
 use crate::model::{self, Model};
 use crate::project::{self, Entry, ParseResult};
-pub use more::{FlowEnd, sysml_name};
+pub use more::{FlowEnd, qualified_name, sysml_name};
+pub(crate) use ops::missing;
 use text::{Utf16, diff, utf16_of};
 
 /// 図の操作の意図。要素は図の要素のキー、関係は ID で指す。
@@ -26,6 +28,12 @@ use text::{Utf16, diff, utf16_of};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Intent {
+    /// 名前と入れる先を決めて、要素を追加する（画面の外からの追加。ADR-0024 の 1）。`parent` は入れる先の要素のキー。
+    AddElement {
+        kind: String,
+        name: String,
+        parent: String,
+    },
     /// 定義を追加する。`phase` は絞り込み中のフェーズ、`new_package` は package が無いときに作る package の名前。
     AddNode {
         kind: String,
@@ -189,8 +197,8 @@ pub struct Outcome {
     pub flash: Option<[usize; 2]>,
 }
 
-/// 操作できなかった理由（画面にそのまま出す文。ADR-0014）。
-pub type Refusal = String;
+/// 操作できなかった理由（画面に出す文。ADR-0014）。言語によらない形で運び、入口が文にする（ADR-0027 §3）。
+pub type Refusal = Message;
 
 /// 今のテキストに意図を当てて、テキストの編集を返す。暫定コアの `web/src/app/ops.ts` の操作と同じ振る舞い。
 /// テキストを解析し直して要素をキーで探すので、意図を作った後にテキストが変わっていても、無くなった要素は断る。
@@ -213,27 +221,19 @@ pub type Refusal = String;
 /// edit("package P { part def A; part def B; }", Rename { key: "A", name: "A" })
 ///   → Ok(edits = [])                                   // 同じ名前
 /// edit("package P { part def A; }", Rename { key: "Gone", name: "X" })
-///   → Err("…Gone…")                                    // 要素が無い
+///   → Err(edit.element-missing{key=Gone})                  // 要素が無い
 /// edit("package P { part def A;", AddNode { … })
-///   → Err(UNBALANCED)                                  // 括弧が閉じていない（#222）
+///   → Err(edit.unbalanced{})                          // 括弧が閉じていない（#222）
 /// ```
 pub fn edit(text: &str, intent: &Intent) -> Result<Outcome, Refusal> {
     edit_in(text, Vec::new(), intent).map_err(|r| r.reason)
 }
 
-/// ほかのファイルの要素を書き換えようとしたときの断り（ADR-0021 §5。画面はファイルの名前を添えて、そのファイルを開く操作を示す）。
-pub const IN_OTHER_FILE: &str =
-    "この要素はほかのファイルにあります。そのファイルを開いて編集してください";
-
-/// 表示中のファイルの要素を、ほかのファイルの作成した図が出しているので削除できないときの断り（#297）。
-/// 図に出している文（`expose`）はほかのファイルにあり、図からは書き換えられない（ADR-0021 §5）。画面はファイルの名前を添えて、そのファイルを開く操作を示す。
-pub const SHOWN_IN_OTHER_FILE: &str = "この要素は、ほかのファイルの図に出しているので削除できません。先にそのファイルを開いて、図から外してください";
-
 /// 操作できなかった理由と、書き換えようとした要素のあるファイル。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Refused {
-    /// 画面にそのまま出す文（ADR-0014）。
-    pub reason: String,
+    /// 操作できなかった理由（種類のコードと値。文にするのは文言の層。ADR-0027 §3）。
+    pub reason: Message,
     /// ほかのファイルの要素を書き換えようとしたなら、そのファイルの番号（`merge` に渡した順で 1 から）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<usize>,
@@ -263,16 +263,16 @@ pub struct Refused {
 /// // others = [parse_file("package Fleet { part def Car; }")]
 /// edit_in("package App { part c : Fleet::Car; }", others, Rename { key: "c", name: "d" }) → Ok(…)
 /// edit_in("package App { part c : Fleet::Car; }", others, Rename { key: "Car", name: "Bus" })
-///   → Err(Refused { reason: IN_OTHER_FILE, file: Some(1), shown_in: None })
+///   → Err(Refused { reason: edit.in-other-file{}, file: Some(1), shown_in: None })
 /// // others = [parse_file("package V { view v { expose A::X; } }")]
 /// edit_in("package A { part def X; }", others, Delete { keys: ["X"] })
-///   → Err(Refused { reason: SHOWN_IN_OTHER_FILE, file: None, shown_in: Some(1) })
+///   → Err(Refused { reason: edit.shown-in-other-file{}, file: None, shown_in: Some(1) })
 /// ```
 pub fn edit_in(text: &str, others: Vec<ParseResult>, intent: &Intent) -> Result<Outcome, Refused> {
     // 括弧が合っていないと、書く場所を取り違えて、ほかの要素を package の外へ出してしまう（#222）
     if !balanced(text) {
         return Err(Refused {
-            reason: UNBALANCED.to_owned(),
+            reason: Message::new("edit.unbalanced"),
             file: None,
             shown_in: None,
         });
@@ -281,14 +281,14 @@ pub fn edit_in(text: &str, others: Vec<ParseResult>, intent: &Intent) -> Result<
     let result = ops::run(&doc, intent);
     if let Some(file) = doc.touched.get() {
         return Err(Refused {
-            reason: IN_OTHER_FILE.to_owned(),
+            reason: Message::new("edit.in-other-file"),
             file: Some(file),
             shown_in: None,
         });
     }
     if let Some(file) = doc.shown_in.get() {
         return Err(Refused {
-            reason: SHOWN_IN_OTHER_FILE.to_owned(),
+            reason: Message::new("edit.shown-in-other-file"),
             file: None,
             shown_in: Some(file),
         });
@@ -302,8 +302,74 @@ pub fn edit_in(text: &str, others: Vec<ParseResult>, intent: &Intent) -> Result<
         })
 }
 
-/// テキストの括弧が閉じていないときに、図からの操作を断る理由の文（画面にそのまま出す。ADR-0014）。
-pub const UNBALANCED: &str = "テキストに閉じていない括弧（{ }）やコメントがあるため、図から変更できません。テキストを直してから、もう一度操作してください";
+/// 名前の変更の意図が指す要素の、宣言の位置を返す（ほかのファイルの参照を書き換えるときに、要素を指すのに使う。ADR-0021）。
+///
+/// # 引数
+///
+/// - `text`：表示中のファイルの今のテキスト（名前を変える前のもの）
+/// - `others`：ほかのファイルの解析結果（`merge::Files::others` の順）
+/// - `intent`：図の操作の意図
+///
+/// # 戻り値
+///
+/// 表示中のファイルの中の、宣言の位置（UTF-16 のオフセット）。意図が名前の変更でない・要素が見つからない・
+/// 要素がほかのファイルにある・括弧が閉じていないときは None。
+///
+/// # 例
+///
+/// ```text
+/// rename_target("package P { part def A; }", [], Rename { key: "A", name: "B" })    → Some(12)
+/// rename_target("package P { part def A; }", [], Rename { key: "Gone", name: "B" }) → None
+/// rename_target("package P { part def A; }", [], Delete { keys: ["A"] })            → None
+/// ```
+pub fn rename_target(text: &str, others: Vec<ParseResult>, intent: &Intent) -> Option<usize> {
+    let Intent::Rename { key, ctx, .. } = intent else {
+        return None;
+    };
+    if !balanced(text) {
+        return None;
+    }
+    let doc = Doc::with(text, project::merge::join(text, others));
+    let start = doc.e(doc.find(key, ctx.as_deref()).ok()?.entry).start;
+    (start < project::merge::FILE_STRIDE).then_some(start)
+}
+
+/// ほかのファイルの要素の名前を変えたときに、このファイルに書いた、その要素を指す名前を新しい名前に書き換える（ADR-0021）。
+///
+/// # 引数
+///
+/// - `text`：参照を直すファイルのテキスト
+/// - `others`：ほかのファイルの解析結果（名前を変える要素のあるファイルを含む。名前を変える前のもの）
+/// - `file`：名前を変える要素のあるファイルの番号（`others` の中の順。1 から）
+/// - `start`：名前を変える要素の宣言の位置（そのファイルの中の UTF-16 のオフセット）
+/// - `name`：新しい名前
+///
+/// # 戻り値
+///
+/// 書き換えた後のテキスト。その要素を指す名前が無い・要素が見つからない・括弧が閉じていないときは None。
+///
+/// # 例
+///
+/// ```text
+/// // text = "package Q { import P::*; part x : A; }"、others = ["package P { part def A; }"]（A の位置は 12）
+/// rename_elsewhere(text, others, 1, 12, "B") → Some("package Q { import P::*; part x : B; }")
+/// rename_elsewhere("package Q;", others, 1, 12, "B") → None
+/// ```
+pub fn rename_elsewhere(
+    text: &str,
+    others: Vec<ParseResult>,
+    file: usize,
+    start: usize,
+    name: &str,
+) -> Option<String> {
+    if !balanced(text) {
+        return None;
+    }
+    let doc = Doc::with(text, project::merge::join(text, others));
+    let at = file * project::merge::FILE_STRIDE + start;
+    let target = doc.p.entries.iter().position(|e| e.start == at)?;
+    ops::rename_elsewhere(&doc, target, name.trim())
+}
 
 /// テキストの `{` と `}` が対になっているか。コメント・引用名・文字列の中の括弧は数えない。
 /// 閉じていないコメントや文字列は末尾までを飲み込むので、その後ろの `}` が数えられず、対にならない。
@@ -428,7 +494,7 @@ impl<'a> Doc<'a> {
         self.utf16.byte(pos)
     }
 
-    /// 消そうとした要素を、ほかのファイルの作成した図が出していることを控える（その削除は `SHOWN_IN_OTHER_FILE` で断る）。
+    /// 消そうとした要素を、ほかのファイルの作成した図が出していることを控える（その削除は `edit.shown-in-other-file` で断る）。
     /// 2 つ以上のファイルが出しているときは、最初に控えたファイルを残す。
     ///
     /// # 引数

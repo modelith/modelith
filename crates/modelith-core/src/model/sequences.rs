@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use super::chains::ChainEnd;
 use super::{Builder, Edge, Lifeline, Sequence, SequenceEvent, SequenceMessage};
+use crate::Message;
 use crate::project::text::ref_segs;
 use crate::project::{RelKind, Span};
 
@@ -209,7 +210,7 @@ impl Builder<'_> {
         let (rows, cyclic) = order_rows(&items, &before);
         if cyclic {
             let name = &self.e(def).name;
-            let msg = format!("シナリオ「{name}」の順序が循環しています（succession）");
+            let msg = Message::new("model.scenario-order-cyclic").arg("name", name.as_str());
             self.problem(self.e(def).start, msg, None);
         }
         let row = |it: Item| rows.get(&it).copied().unwrap_or(0);
@@ -451,8 +452,8 @@ impl Builder<'_> {
                     EndAt::Found(pt) => found.push(pt),
                     EndAt::Skip => {}
                     EndAt::Missing => {
-                        let msg =
-                            format!("「順序」の相手「{reference}」が見つかりません（succession）");
+                        let msg = Message::new("model.succession-end-missing")
+                            .arg("name", reference.as_str());
                         self.problem(r.start, msg, None);
                     }
                 }
@@ -727,6 +728,7 @@ fn succession_lines(links: &[Link], events: &Events) -> Vec<Edge> {
             from_port: None,
             to_port: None,
             end_label: None,
+            meta: None,
         });
     }
     out

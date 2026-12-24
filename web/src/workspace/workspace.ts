@@ -1,6 +1,7 @@
 // ワークスペース：開いているファイル（文書）と未保存の変更、保存・競合・外部での変更・下書きを受け持つ（ADR-0010）。
 // プロバイダのインタフェースにだけ依存し、DOM やブラウザの API を知らない。
 
+import { t } from "../l10n";
 import {
   ConflictError,
   hasFolderEdits,
@@ -20,7 +21,7 @@ import {
   type SaveAsTarget,
 } from "../files/types";
 import { childPath, movedPath, parentPath } from "../files/entry-names";
-import { modelFiles, projectTexts } from "./project-files";
+import { entryPaths, modelFiles, projectTexts } from "./project-files";
 import { findFile, hasContent, restoreOrder, sessionFrom, type Session, type SessionStore } from "./session";
 
 /** 開いている文書。ref が null なら保存先の無い「無題」の文書。 */
@@ -107,6 +108,28 @@ export const PROJECT_FILE = "modelith.json";
 async function readProjectText(source: FolderSource, ref: FolderRef): Promise<string | null> {
   return hasFolderFiles(source) ? source.readInFolder(ref, PROJECT_FILE) : null;
 }
+
+/** 画面に戻ったときに見つけた、他のアプリでの変更（文書の key の一覧。F-FILE-8）。 */
+export interface ExternalChanges {
+  /** 読み直した文書（未保存の変更が無かった）。 */
+  reloaded: string[];
+  /** 今回初めて stale にした文書（未保存の変更があり、読み直していない）。 */
+  stale: string[];
+  /** ファイルが消されていて、保存先の無い文書にした文書。 */
+  removed: string[];
+}
+
+/**
+ * ファイルが無い（消された・動かされた）ことによる失敗か。
+ *
+ * @param e 読もうとして受け取った例外
+ * @returns ブラウザの NotFoundError なら true（許可が無い・読めないなどのほかの失敗は false）
+ * @example
+ * isNotFound(new DOMException("gone", "NotFoundError"))       // → true
+ * isNotFound(new DOMException("denied", "NotAllowedError"))   // → false
+ * isNotFound("x")                                             // → false
+ */
+const isNotFound = (e: unknown): boolean => e instanceof Error && e.name === "NotFoundError";
 
 /**
  * 2 つのファイルの参照が同じファイルを指すか（プロバイダと id で比べる）。
@@ -265,6 +288,50 @@ export class Workspace {
     }
   }
 
+  /**
+   * 開いているフォルダの中のファイルを、書き換えた後のテキストにする（名前の変更で、ほかのファイルの参照を変えるとき。ADR-0021）。
+   * 開いていないファイルは開き（表示中にはしない。仮に開くのでもない）、テキストを未保存の変更として持つ。ディスクには書かない。
+   * どれかを読めない、または開いていないファイルが最後に読んだ後に他のアプリで変わっていたら、どれも書き換えない。
+   *
+   * @param changes ファイルのパス（フォルダからの）と、書き換えた後のテキスト
+   * @returns 書き換えた文書と、書き換える前のテキスト（changes の順）。フォルダを開いていない・読めない・他のアプリで変わっていたら例外（Error）で拒否する
+   * @example
+   * await ws.rewriteInFolder([{ path: "app.sysml", text: "package App { part c : Shop::Basket; }" }])
+   * // → [{ doc: app.sysml の文書（ws.isDirty(doc) が true）, before: "package App { part c : Shop::Cart; }" }]
+   * await ws.rewriteInFolder([{ path: "gone.sysml", text: "" }]) // → Error「「gone.sysml」を読めないため…」
+   */
+  async rewriteInFolder(changes: readonly { path: string; text: string }[]): Promise<{ doc: Doc; before: string }[]> {
+    if (!this.folderState) throw new Error(t("workspace-no-folder"));
+    const opened: Doc[] = [];
+    const targets: Doc[] = [];
+    const fail = (key: string, path: string): never => {
+      // 途中まで開いたファイルは、開かなかったことにする
+      for (const d of opened) this.docs.splice(this.docs.indexOf(d), 1);
+      throw new Error(t(key, { path }));
+    };
+    for (const { path } of changes) {
+      const open = this.docs.find((d) => this.folderPath(d.key) === path);
+      if (open) {
+        targets.push(open);
+        continue;
+      }
+      const doc = await this.loadInFolder(path);
+      if (!doc) return fail("workspace-rewrite-unreadable", path);
+      opened.push(doc);
+      // コアが書き換えたのは最後に読んだテキスト。今のファイルがそれと違えば、他のアプリでの変更を消してしまう
+      if (doc.text !== this.disk.get(path)) return fail("workspace-rewrite-changed", path);
+      targets.push(doc);
+    }
+    const done = targets.map((doc, i) => {
+      const before = doc.text;
+      delete doc.preview;
+      doc.text = changes[i]?.text ?? before;
+      return { doc, before };
+    });
+    this.changed();
+    return done;
+  }
+
   /* ---- 文書 ---- */
 
   /**
@@ -391,17 +458,22 @@ export class Workspace {
    * 中身の無い下書き（以前の版が残したもの）は戻さない。戻したら変更を知らせる。
    * この版の知らない形の記録は戻さず、その数を `draftsKept` に残す（画面で知らせるため。C-11）。
    *
+   * 戻した文書は、どこにも保存していないので、未保存の変更があるものとして扱う（ファイル名に「●」を出す）。
+   * 手を入れていないと分かっているテキスト（サンプル）と同じ中身の下書きだけは、変更の無いものとして戻す（#326）。
+   *
+   * @param untouched 手を入れていないものとして扱うテキスト（サンプルのテキスト）。既定は無し
    * @returns 下書きを戻したら "drafts"。戻すものが無く、前回すべての文書を閉じて終えたなら "nothing"、それ以外は "sample"
    * @example
-   * ws.restoreDrafts() // → "drafts"（前回、無題の文書を 1 つ残したとき）
+   * ws.restoreDrafts() // → "drafts"（前回、無題の文書を 1 つ残したとき。戻した文書は ws.isDirty(doc) が true）
+   * ws.restoreDrafts(["package Sample;"]) // → "drafts"（下書きが "package Sample;" のままなら、ws.isDirty(doc) は false）
    * ws.restoreDrafts() // → "nothing"（前回、すべて閉じて終えたとき）
    * ws.restoreDrafts() // → "sample"（初めて開いた・下書きが壊れている・中身の無い下書きしか無い）
    */
-  restoreDrafts(): StartWith {
+  restoreDrafts(untouched: readonly string[] = []): StartWith {
     const { drafts, closedAll, unused, locked } = this.drafts.load();
     this.draftsKept = { unused: unused ?? 0, locked: locked ?? false };
     const kept = drafts.filter(hasContent);
-    for (const d of kept) this.add({ ref: null, name: d.name, text: d.text, savedText: d.text, version: null, ...this.noLayoutHome(d.layout ?? "") });
+    for (const d of kept) this.add({ ref: null, name: d.name, text: d.text, savedText: untouched.includes(d.text) ? d.text : "", version: null, ...this.noLayoutHome(d.layout ?? "") });
     if (!kept.length) return closedAll ? "nothing" : "sample";
     this.changed();
     return "drafts";
@@ -413,12 +485,14 @@ export class Workspace {
    * @param name 文書の名前（保存するときの名前の候補）
    * @param text 初めのテキスト（保存した内容としても扱う）
    * @param layout 初めの配置（配置ファイルの文字列。既定は空）
+   * @param saved 保存した内容として扱うテキスト（既定は初めのテキスト）。ほかから読み込んだテキストのように、初めから未保存として扱うなら空文字列
    * @returns 作った文書（key は `doc:番号`）
    * @example
    * ws.newUntitled("untitled", "package U;") // → { key: "doc:1", ref: null, name: "untitled", text: "package U;", layoutHome: "none", … }
+   * ws.newUntitled("読み込み", "package I;", "", "") // → 初めから未保存の変更がある文書（ws.isDirty(doc) が true）
    */
-  newUntitled(name: string, text: string, layout = ""): Doc {
-    const doc = this.add({ ref: null, name, text, savedText: text, version: null, ...this.noLayoutHome(layout) });
+  newUntitled(name: string, text: string, layout = "", saved = text): Doc {
+    const doc = this.add({ ref: null, name, text, savedText: saved, version: null, ...this.noLayoutHome(layout) });
     this.activeKey = doc.key;
     this.persistDrafts();
     this.changed();
@@ -631,7 +705,7 @@ export class Workspace {
     const doc = this.get(key);
     const f = this.folderState;
     if (!doc) return;
-    if (!f) throw new Error("フォルダが開かれていません");
+    if (!f) throw new Error(t("workspace-no-folder"));
     const ref = await f.source.createFile(f.ref, path, doc.text);
     const { version } = await this.readable(ref).read(ref);
     f.entries = await f.source.list(f.ref);
@@ -714,16 +788,20 @@ export class Workspace {
 
   /**
    * 他のアプリでの変更を確かめる（画面に戻ったときに呼ぶ。F-FILE-8）。未保存の変更が無ければ読み直し、
-   * あれば読み直さずに stale にする。上書きできない保存先と、読めないファイルは確かめない。
+   * あれば読み直さずに stale にする。消されたファイルの文書は、内容を残したまま保存先の無い文書にする。
+   * フォルダを開いていれば、一覧も読み直す。上書きできない保存先と、読めないだけのファイルは確かめない。
    *
-   * @returns 読み直した文書の key の一覧（reloaded）と、今回初めて stale にした文書の key の一覧（stale。前から stale のものは入れない）
+   * @returns 読み直した文書の key の一覧（reloaded）、今回初めて stale にした文書の key の一覧（stale。前から stale のものは入れない）、
+   *   ファイルが消されていて保存先の無い文書にした文書の key の一覧（removed）
    * @example
-   * await ws.checkExternal() // → { reloaded: [a.key], stale: [b.key] }（a は未保存の変更なしで読み直し、b は未保存の変更ありで stale になった）
-   * await ws.checkExternal() // → { reloaded: [], stale: [] }（他で変更されていない。b は前から stale）
+   * await ws.checkExternal() // → { reloaded: [a.key], stale: [b.key], removed: [] }（a は未保存の変更なしで読み直し、b は未保存の変更ありで stale になった）
+   * await ws.checkExternal() // → { reloaded: [], stale: [], removed: [c.key] }（c.sysml が消されていた。c は ref が null になり、内容は残る）
+   * await ws.checkExternal() // → { reloaded: [], stale: [], removed: [] }（他で変更されていない。b は前から stale）
    */
-  async checkExternal(): Promise<{ reloaded: string[]; stale: string[] }> {
+  async checkExternal(): Promise<ExternalChanges> {
     const reloaded: string[] = [];
     const stale: string[] = [];
+    const removed: string[] = [];
     let any = false;
     for (const doc of this.docs) {
       const p = doc.ref && this.providers.get(doc.ref.provider);
@@ -731,8 +809,12 @@ export class Workspace {
       let cur;
       try {
         cur = await p.read(doc.ref);
-      } catch {
-        continue; // 消えた・読めないファイルは、保存するときに知らせる
+      } catch (e) {
+        // 読めないだけのファイル（許可が切れたなど）は、保存するときに知らせる
+        if (!isNotFound(e)) continue;
+        this.detach(doc);
+        removed.push(doc.key);
+        continue;
       }
       if (cur.version === doc.version) continue;
       any = true;
@@ -744,10 +826,51 @@ export class Workspace {
         reloaded.push(doc.key);
       }
     }
+    if (removed.length) this.persistDrafts();
+    // 他のアプリで足された・消されたファイルを、一覧に反映する
+    if (await this.relistFolder()) any = true;
     // 開いていないファイルも、他のアプリで変わっていればモデルに入れ直す（ADR-0021 §3）
     if (await this.readModelFiles()) any = true;
-    if (any) this.changed();
-    return { reloaded, stale };
+    if (any || removed.length) this.changed();
+    return { reloaded, stale, removed };
+  }
+
+  /**
+   * ファイルを消された文書を、内容と配置を残したまま、保存先の無い文書にする（F-FILE-8）。どこにも保存していない内容なので、
+   * 未保存の変更があるものとして扱い（F-FILE-11 の戻した下書きと同じ）、仮に開いていた文書も開いたままにする（次のファイルと置き換えない）。
+   *
+   * @param doc ファイルを消された文書
+   * @example
+   * this.detach(doc) // → doc.ref が null、doc.version が null、doc.savedText が ""、doc.layoutHome が "none"。doc.text と doc.layout はそのまま
+   */
+  private detach(doc: Doc): void {
+    Object.assign(doc, { ref: null, version: null, savedText: "", stale: false, layoutStale: false, ...this.noLayoutHome(doc.layout) });
+    delete doc.preview;
+  }
+
+  /**
+   * 開いているフォルダの一覧とプロジェクトの設定ファイルを読み直す（画面に戻ったとき。F-FILE-8）。変更は知らせない（呼び手がまとめて知らせる）。
+   * フォルダを開いていない・一覧を読めない（フォルダごと消された・許可が切れた）ときは、前の一覧のままにする。
+   *
+   * @returns 一覧（ファイルとフォルダのパス）か設定ファイルが前と変わったら true
+   * @example
+   * await this.relistFolder() // → true（他のアプリが c.sysml を足した）
+   * await this.relistFolder() // → false（変わっていない・フォルダを開いていない・一覧を読めない）
+   */
+  private async relistFolder(): Promise<boolean> {
+    const f = this.folderState;
+    if (!f) return false;
+    let entries, projectText;
+    try {
+      entries = await f.source.list(f.ref);
+      projectText = await readProjectText(f.source, f.ref);
+    } catch {
+      return false;
+    }
+    if (this.folderState !== f) return false;
+    const changed = projectText !== f.projectText || entryPaths(entries).join("\n") !== entryPaths(f.entries).join("\n");
+    if (changed) Object.assign(f, { entries, projectText });
+    return changed;
   }
 
   /**
@@ -874,8 +997,8 @@ export class Workspace {
    */
   async deleteFolder(): Promise<void> {
     const f = this.folderState;
-    if (!f) throw new Error("フォルダが開かれていません");
-    if (!hasFolderEdits(f.source)) throw new Error("このフォルダは削除できません");
+    if (!f) throw new Error(t("workspace-no-folder"));
+    if (!hasFolderEdits(f.source)) throw new Error(t("workspace-folder-cannot-remove"));
     const docs = this.docs.filter((d) => this.folderPath(d.key) !== null);
     await f.source.removeFolder(f.ref);
     for (const d of docs) this.close(d.key);
@@ -919,11 +1042,11 @@ export class Workspace {
    */
   async makeProject(text: string): Promise<void> {
     const f = this.folderState;
-    if (!f) throw new Error("フォルダが開かれていません");
+    if (!f) throw new Error(t("workspace-no-folder"));
     const source = f.source;
-    if (!hasFolderFiles(source)) throw new Error("このフォルダには設定ファイルを書けません");
+    if (!hasFolderFiles(source)) throw new Error(t("workspace-folder-cannot-write-settings"));
     // 開いた後に他のアプリで作られていても、上書きしない
-    if ((await source.readInFolder(f.ref, PROJECT_FILE)) !== null) throw new Error(`このフォルダは既にプロジェクトです（${PROJECT_FILE} があります）`);
+    if ((await source.readInFolder(f.ref, PROJECT_FILE)) !== null) throw new Error(t("workspace-already-project", { file: PROJECT_FILE }));
     await source.writeInFolder(f.ref, PROJECT_FILE, text);
     await this.refreshFolder();
   }
@@ -940,7 +1063,7 @@ export class Workspace {
    */
   async createFile(path: string, text: string): Promise<Doc> {
     const f = this.folderState;
-    if (!f) throw new Error("フォルダが開かれていません");
+    if (!f) throw new Error(t("workspace-no-folder"));
     const ref = await f.source.createFile(f.ref, path, text);
     f.entries = await f.source.list(f.ref);
     await this.readModelFiles();
@@ -958,8 +1081,8 @@ export class Workspace {
    */
   async createFolder(path: string): Promise<void> {
     const f = this.folderState;
-    if (!f) throw new Error("フォルダが開かれていません");
-    if (!hasFolderEdits(f.source)) throw new Error("このフォルダにはフォルダを作れません");
+    if (!f) throw new Error(t("workspace-no-folder"));
+    if (!hasFolderEdits(f.source)) throw new Error(t("workspace-folder-cannot-create-folder"));
     await f.source.createFolder(f.ref, path);
     await this.refreshFolder();
   }
@@ -996,9 +1119,9 @@ export class Workspace {
    */
   async renameEntry(from: string, to: string): Promise<void> {
     const f = this.folderState;
-    if (!f) throw new Error("フォルダが開かれていません");
+    if (!f) throw new Error(t("workspace-no-folder"));
     const source = f.source;
-    if (!hasFolderEdits(source)) throw new Error("このフォルダでは名前を変えられません");
+    if (!hasFolderEdits(source)) throw new Error(t("workspace-folder-cannot-rename"));
     const docs = this.docsIn(from);
     const isFile = modelFiles(f.entries).some((r) => r.path === from);
     const layoutFrom = childPath(parentPath(from), layoutNameFor(from.slice(from.lastIndexOf("/") + 1)));
@@ -1006,7 +1129,7 @@ export class Workspace {
     const files = isFile && layoutFrom !== layoutTo && hasFolderFiles(source) ? source : null;
     // 新しい名前の配置ファイルが既にあれば、何も動かす前に断る（動かした後では、モデルだけが動いて別の配置と組になるため。#225）
     if (files && (await files.readInFolder(f.ref, layoutTo)) !== null) {
-      throw new Error(`図の配置のファイル「${layoutTo}」が既にあるため、「${to}」にできません。別の名前にしてください`);
+      throw new Error(t("workspace-layout-taken", { layout: layoutTo, to }));
     }
     await source.moveInFolder(f.ref, from, to);
     if (files && (await files.readInFolder(f.ref, layoutFrom)) !== null) await source.moveInFolder(f.ref, layoutFrom, layoutTo);
@@ -1033,12 +1156,12 @@ export class Workspace {
    */
   async removeEntry(path: string): Promise<void> {
     const f = this.folderState;
-    if (!f) throw new Error("フォルダが開かれていません");
+    if (!f) throw new Error(t("workspace-no-folder"));
     const source = f.source;
-    if (!hasFolderTrees(source)) throw new Error("このフォルダでは削除できません");
+    if (!hasFolderTrees(source)) throw new Error(t("workspace-folder-cannot-remove-entries"));
     const docs = this.docsIn(path);
     const isFile = modelFiles(f.entries).some((r) => r.path === path);
-    if (!(await source.removeInFolder(f.ref, path))) throw new Error(`「${path}」が見つかりません`);
+    if (!(await source.removeInFolder(f.ref, path))) throw new Error(t("files-not-found", { path }));
     if (isFile) await source.removeInFolder(f.ref, childPath(parentPath(path), layoutNameFor(path.slice(path.lastIndexOf("/") + 1))));
     for (const doc of docs) this.close(doc.key);
     await this.refreshFolder();
@@ -1243,7 +1366,7 @@ export class Workspace {
    */
   private readable(ref: FileRef) {
     const p = this.providers.get(ref.provider);
-    if (!p || !isReadable(p)) throw new Error(`「${ref.name}」を読めるストレージがありません`);
+    if (!p || !isReadable(p)) throw new Error(t("workspace-no-storage", { name: ref.name }));
     return p;
   }
 

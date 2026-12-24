@@ -18,6 +18,7 @@
 
 - [ ] programming-principles のチェックリストを確認した
 - [ ] testing-principles のチェックリストを確認した（同値クラス・境界値・正常系／異常系）
+- [ ] pr-review の「見る順番」で自分の PR を読み直した
 
 ## 関連 Issue
 

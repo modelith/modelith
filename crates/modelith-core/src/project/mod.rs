@@ -13,6 +13,7 @@ pub use types::*;
 
 use std::collections::HashMap;
 
+use crate::Message;
 use crate::syntax::{Parse, SyntaxKind, SyntaxKind::*, SyntaxNode, SyntaxToken};
 use text::*;
 
@@ -55,7 +56,7 @@ pub fn project(source: &str, parse: &Parse) -> ParseResult {
     if let Some(at) = broken_layout_comment(source) {
         c.out.errors.push(ParseError {
             pos: c.utf16(at),
-            msg: "@layout コメントを読み込めません".to_owned(),
+            msg: Message::new("syntax.layout-comment-unreadable"),
         });
     }
     c.out
@@ -192,6 +193,9 @@ struct Prev {
 /// 種類のキーワードの無い参照の使用（`x : Real;`・`ref r;`、DefaultReferenceUsage・ReferenceUsage、8.2.2.6）の種類。
 /// 向きの付いたパラメータ（`in x : Real;`）と同じ種類にし、向きを `ref` にする。
 const REFERENCE_KIND: &str = "param";
+
+/// 列挙値（EnumeratedValue、8.2.2.8）の種類。`enum e : E;`（列挙の使用）と同じ種類にする。
+const ENUM_VALUE_KIND: &str = "enum";
 
 /// 利用者定義のキーワード（`#X def H;`・`#X h;`、8.2.2.27）で書いた宣言の、基の種類が決まらないときの種類。
 /// 定義は `"def"`、使用は `"usage"` にする（ツリーにだけ出す）。
@@ -422,12 +426,21 @@ impl Ctx {
     /// - `owner`：要素の持ち主（宣言か無名ブロックの番号）。ファイルの直下なら `None`
     /// - `pe`：要素を含む、いちばん近い宣言の番号。無ければ `None`
     fn statement(&mut self, n: &SyntaxNode, owner: Option<Scope>, pe: Option<usize>) {
+        // 名前を持たない文の本体（`satisfy R by x { … }`・`flow … { … }`・`@M { … }` など）に書いた注釈（doc・rep・comment・@M）は、
+        // その文への注釈で、外側の宣言のものではない（AnnotatingMember は、それを持つ要素を注釈する。8.2.2.4）。
+        // 名前を持たない文への注釈はまだ記録しないので、外側の宣言には付けない
+        let in_unnamed_body = matches!(owner, Some(Scope::Block(_)));
         match n.kind() {
             COMMENT => {
-                self.comment(n, owner, pe);
+                if !(in_unnamed_body && comment_has_no_about(n)) {
+                    self.comment(n, owner, pe);
+                }
                 return;
             }
             TEXTUAL_REPRESENTATION => {
+                if in_unnamed_body {
+                    return;
+                }
                 if let (Some(pe), Some(rep)) = (pe, representation(n)) {
                     self.out.entries[pe].reps.push(rep);
                 }
@@ -447,7 +460,7 @@ impl Ctx {
                     let in_objective = matches!(owner, Some(Scope::Block(b)) if self.out.blocks[b].kw == "objective");
                     if in_objective {
                         self.out.entries[pe].objective = Some(normalize(inner));
-                    } else {
+                    } else if !in_unnamed_body {
                         self.out.entries[pe].doc = Some(normalize(inner));
                         self.out.entries[pe].doc_text = Some(doc_body(inner));
                     }
@@ -660,7 +673,13 @@ impl Ctx {
         }
         // メタデータの使用（`@M`・`metadata M`、about 付きを含む。8.2.2.27）
         if matches!(n.kind(), METADATA_USAGE | METADATA_KEYWORD_USAGE) {
-            self.metadata_usage(n, pe, start);
+            // 名前を持たない文の本体の中の `@M;` は、その文への注釈。外側の宣言には付けない（about 付きは、相手に付ける）
+            let annotated = if matches!(owner, Some(Scope::Block(_))) {
+                None
+            } else {
+                pe
+            };
+            self.metadata_usage(n, annotated, start);
             return None;
         }
         // 列挙値
@@ -742,6 +761,18 @@ impl Ctx {
                 _ => {}
             }
         }
+        // package の直下の `filter @X;`（ElementFilterMember、8.2.2.5）は、その package の import を絞り込む
+        if let Some(pe) = pe
+            && n.kind() == ELEMENT_FILTER_MEMBER
+            && self.out.entries[pe].kind.ends_with("package")
+            && let Some(f) = h.strip_prefix("filter ")
+        {
+            self.out.entries[pe]
+                .filters
+                .get_or_insert_with(Vec::new)
+                .push(f.trim().to_owned());
+            return None;
+        }
         // 前置メタデータは、続く宣言のメタデータとして読む（ADR-0013）
         let (prefix_meta, h) = strip_prefix_metadata(h);
         let h = strip_then_return(h);
@@ -774,6 +805,7 @@ impl Ctx {
                     members: written.contains("::*"),
                     recursive: written.contains("::**"),
                     private: has_keyword(n, "private"),
+                    filters: bracket_filters(n),
                     pe,
                     start: self.utf16(n.text_range().start().into()),
                 });
@@ -817,21 +849,24 @@ impl Ctx {
             None => h,
         };
         // `x : Real;`・`y :> x;`・`ref r;`（種類のキーワードの無い参照の使用。DefaultReferenceUsage・ReferenceUsage、8.2.2.6）は、
-        // `ref s : A;` と同じく参照のパラメータにする。列挙の定義の本体の `a = 1;` と、結果のパラメータ `return r : R;` は、
-        // これまでどおり読む（列挙値・パラメータとして扱うまで）
-        let reference = n.kind() == REFERENCE_USAGE
-            && (mods.is_empty() || mods == "ref")
+        // `ref s : A;` と同じく参照のパラメータにする。結果のパラメータ `return r : R;` は、これまでどおり読む（パラメータとして扱うまで）。
+        // 列挙の定義の本体では、キーワードの無い `a = 1;`・`a : T;` も列挙値（EnumeratedValue = 'enum'? Usage、8.2.2.8）
+        let in_enum_def = pe.is_some_and(|pe| self.out.entries[pe].kind == "enum def");
+        let keywordless = n.kind() == REFERENCE_USAGE
             && prefix_meta.is_empty()
             && !has_keyword(n, "return")
-            && !pe.is_some_and(|pe| self.out.entries[pe].kind == "enum def")
             && !decl_parts(n, false).name.is_empty();
+        let reference = keywordless && !in_enum_def && (mods.is_empty() || mods == "ref");
+        let enumerated = keywordless && in_enum_def && mods.is_empty();
         if let Some((kind, is_def)) = node
             .map(|k| (k, false))
             .or_else(|| reference.then_some((REFERENCE_KIND, false)))
+            .or_else(|| enumerated.then_some((ENUM_VALUE_KIND, false)))
             .or_else(|| entry_kind(n, h, &mods, !prefix_meta.is_empty()))
         {
             let idx = self.out.entries.len();
             let parts = decl_parts(n, is_def);
+            let declared = !parts.name.is_empty() && !parts.borrowed;
             let name = if parts.name.is_empty()
                 && matches!(
                     n.kind(),
@@ -866,6 +901,7 @@ impl Ctx {
                 kind: kind.to_owned(),
                 is_def,
                 short: parts.short,
+                borrowed_name: !declared && !name.is_empty(),
                 name,
                 conj: Some(parts.typed.as_ref().is_some_and(|t| t.conj)),
                 ty: parts
@@ -874,6 +910,7 @@ impl Ctx {
                     .map(|t| t.name.clone())
                     .unwrap_or_default(),
                 ty_path: parts.typed.map(|t| t.path).unwrap_or_default(),
+                more_types: if is_def { Vec::new() } else { extra_types(n) },
                 owner,
                 pe,
                 start,
@@ -958,6 +995,15 @@ impl Ctx {
             let is_flow_node = ACTION_FLOW_KINDS.contains(&e.kind.as_str())
                 || (e.kind == "event occurrence" && !self.in_state(pe));
             let name = e.name.clone();
+            // 値や型や本体を書いた列挙値（`enum low = 1;`・`mid = 2;`）も、名前だけの列挙値と同じ並びに入れる（書いた順）
+            if let (true, Some(pe)) = (in_enum_def && kind == ENUM_VALUE_KIND, pe)
+                && !name.is_empty()
+            {
+                self.out.entries[pe]
+                    .enum_values
+                    .get_or_insert_with(Vec::new)
+                    .push(name.clone());
+            }
             self.push_entry(e, pe);
             if is_flow_node {
                 self.flow_node(n, pe, idx, name);
@@ -973,9 +1019,11 @@ impl Ctx {
                 is_def: false,
                 short: String::new(),
                 name,
+                borrowed_name: false,
                 conj: None,
                 ty: typed.name,
                 ty_path: typed.path,
+                more_types: Vec::new(),
                 owner,
                 pe,
                 start,
@@ -1642,9 +1690,11 @@ impl Ctx {
             is_def: false,
             short: parts.short,
             name: parts.name,
+            borrowed_name: parts.borrowed,
             conj: None,
             ty: String::new(),
             ty_path: String::new(),
+            more_types: Vec::new(),
             owner,
             pe,
             start,
@@ -2189,6 +2239,8 @@ fn constraint_reference_text(h: &str) -> String {
 struct DeclParts {
     short: String,
     name: String,
+    /// 名前を書かずに、関係の相手の名前を借りたか（`:>> mass`）
+    borrowed: bool,
     /// 型（型付け、または定義の特殊化の相手）
     typed: Option<TypeRef>,
 }
@@ -2245,11 +2297,12 @@ fn has_empty_name(n: &SyntaxNode) -> bool {
 /// ```text
 /// decl_parts("part def <P1> Engine :> Base", true) → { short: "P1", name: "Engine", typed: Some({ name: "Base", conj: false, path: "Base" }) }
 /// decl_parts("port p : ~Q::Fuel[1];", false)       → { short: "", name: "p", typed: Some({ name: "Fuel", conj: true, path: "Q::Fuel" }) }
-/// decl_parts("attribute :>> mass;", false)         → { short: "", name: "mass", typed: None }
+/// decl_parts("attribute :>> mass;", false)         → { short: "", name: "mass", borrowed: true, typed: None }
 /// ```
 fn decl_parts(n: &SyntaxNode, is_def: bool) -> DeclParts {
     let mut short = String::new();
     let mut name: Option<String> = None;
+    let mut borrowed = false;
     let mut typed = None;
     let mut first_element = true;
     for c in n.children() {
@@ -2273,6 +2326,7 @@ fn decl_parts(n: &SyntaxNode, is_def: bool) -> DeclParts {
                 name = tokens(&c)
                     .find(|t| matches!(t.kind(), IDENT | QUOTED_NAME))
                     .map(|t| unquote(t.text()).to_owned());
+                borrowed = name.is_some();
                 if is_def && c.kind() == SUBCLASSIFICATION {
                     typed = typed.or_else(|| type_of(&c));
                 }
@@ -2286,8 +2340,72 @@ fn decl_parts(n: &SyntaxNode, is_def: bool) -> DeclParts {
     DeclParts {
         short,
         name: name.unwrap_or_default(),
+        borrowed,
         typed,
     }
+}
+
+/// `import` の絞り込みの式（`import P::*[@Safety][@A or @B];` の角括弧の中。FilterPackage、8.2.2.5）。
+///
+/// # 引数
+///
+/// - `n`：`IMPORT` の節
+///
+/// # 戻り値
+///
+/// 角括弧ごとの式（括弧を除き、空白を 1 つにまとめたもの）。書いた順。絞り込みが無い・中が空なら入れない。
+///
+/// # 例
+///
+/// ```text
+/// bracket_filters("import P::*[@Safety];")             → ["@Safety"]
+/// bracket_filters("import P::**[@A and not @B][@C];")  → ["@A and not @B", "@C"]
+/// bracket_filters("import P::*;")                      → []
+/// bracket_filters("import P::*[];")                    → []
+/// ```
+fn bracket_filters(n: &SyntaxNode) -> Vec<String> {
+    n.children()
+        .filter(|c| c.kind() == EXPRESSION)
+        .map(|c| {
+            let t = normalize(&c.text().to_string());
+            let inner = t.strip_prefix('[').unwrap_or(&t);
+            inner.strip_suffix(']').unwrap_or(inner).trim().to_owned()
+        })
+        .filter(|f| !f.is_empty())
+        .collect()
+}
+
+/// 使用の宣言の、2 つめ以降の型（`part x : A, Q::B;` の `Q::B`。FeatureTyping の相手はカンマで複数書ける。8.2.2.6）。
+///
+/// # 引数
+///
+/// - `n`：宣言の節
+///
+/// # 戻り値
+///
+/// 型付け（`:`・`defined by`・`typed by`）の相手のうち、最初の 1 つを除いたもの。書いた順。型が 1 つ以下なら空。
+///
+/// # 例
+///
+/// ```text
+/// extra_types("part x : A, Q::B, 'c d';") → [{ name: "B", path: "Q::B" }, { name: "c d", path: "c d" }]
+/// extra_types("part x : A;")              → []
+/// extra_types("part x;")                  → []
+/// ```
+fn extra_types(n: &SyntaxNode) -> Vec<ExtraType> {
+    n.children()
+        .filter(|c| c.kind() == FEATURE_TYPING)
+        .flat_map(|c| c.children().collect::<Vec<_>>())
+        .filter(|t| t.kind() == QUALIFIED_NAME)
+        .skip(1)
+        .map(|t| {
+            let path = path_of(&t);
+            ExtraType {
+                name: last_segment(&path).to_owned(),
+                path,
+            }
+        })
+        .collect()
 }
 
 /// 関係の相手の型（最後の修飾名の最後の部分と、修飾名全体）と、共役か。
@@ -2406,6 +2524,27 @@ fn value_op(v: &SyntaxNode) -> Option<String> {
         .collect::<Vec<_>>()
         .join(" ");
     (op != "=").then_some(op)
+}
+
+/// コメントの節に `about` の相手が無いか（無ければ、コメントは持ち主を注釈する。Comment、8.2.2.4）。
+///
+/// # 引数
+///
+/// - `n`：`COMMENT` の節
+///
+/// # 戻り値
+///
+/// `about` の相手（修飾名か特徴の連鎖）が 1 つも無ければ真。
+///
+/// # 例
+///
+/// ```text
+/// comment_has_no_about("comment c /* x */")          → true
+/// comment_has_no_about("comment about A, B /* x */") → false
+/// ```
+fn comment_has_no_about(n: &SyntaxNode) -> bool {
+    !n.children()
+        .any(|c| matches!(c.kind(), QUALIFIED_NAME | FEATURE_CHAIN))
 }
 
 /// 別の言語での表し方（`rep r language "x" /* … */`、TextualRepresentation、8.2.2.4）を読む。

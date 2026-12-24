@@ -5,6 +5,7 @@
 
 use serde::Serialize;
 
+use crate::Message;
 use crate::project::Span;
 
 /// 図に描く要素のポート。
@@ -58,6 +59,9 @@ pub struct Edge {
     /// 終わりの端に書く文字（部品として持つ線の多重度と飾り。`[4] ordered`・`redefines w` など。8.2.3 の multiplicity・c-adornment）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_label: Option<String>,
+    /// 依存に付いた印（`#failureOf dependency …` なら `failureOf`）。プラグインと MCP にだけ渡し、図には使わない（ラベルに «印» として書く）。
+    #[serde(skip)]
+    pub meta: Option<String>,
 }
 
 /// 図に描くコメント（メモの記号。8.2.3.4 の comment と annotation：角を折った四角と、注釈する要素への破線）。
@@ -76,7 +80,7 @@ pub struct Note {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub pos: usize,
-    pub msg: String,
+    pub msg: Message,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<&'static str>,
     /// 知らせの種類（重さを選べる種類。F-EDIT-11）。`trace.derive`・`trace.satisfy`・`trace.verify`・`unsupported`。エラーは None。

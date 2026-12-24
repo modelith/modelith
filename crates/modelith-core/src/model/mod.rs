@@ -6,6 +6,7 @@
 //! SysML v2 の意味（名前解決・継承など）に沿った作り直しは、0.1.0 の後に行う。
 
 mod chains;
+mod duplicates;
 mod filters;
 mod flows;
 mod focus;
@@ -16,6 +17,7 @@ mod states;
 mod types;
 mod views;
 
+use chains::MissingStep;
 pub(crate) use chains::refers_to_feature;
 pub(crate) use names::resolve_refs;
 pub use types::*;
@@ -24,8 +26,10 @@ pub use views::{is_standard_view, std_view_label};
 
 use std::collections::{HashMap, HashSet};
 
+use crate::Message;
 use crate::project::text::{is_qualified, last_segment, path_segs, ref_segs, shown_path, unquote};
-use crate::project::{Entry, ParseResult, RelKind, Span, merge};
+use crate::project::{Entry, Import, ParseResult, RelKind, Span, merge};
+use filters::{Filter, filter_of};
 
 /// 図に描かない定義の種類（ほかの定義はすべて図に描く要素になる）。ツリーにだけ出す。
 /// `def` は、基の種類の決まらない利用者定義のキーワードの定義（`#X def H;`）。
@@ -456,6 +460,7 @@ pub fn build_whole(p: &ParseResult) -> Model {
     b.sequences();
     b.parse_problems();
     b.missing_references();
+    b.duplicate_names();
     b.phases();
     views::build_views(&mut b);
     b.model
@@ -536,8 +541,9 @@ impl<'a> Builder<'a> {
                 continue;
             };
             let set = &mut imported[f];
-            self.bring(ns, imp.members, imp.recursive, set, 0);
-            // 取り込んだ名前空間の中の、private でない import も取り込む
+            let tests = self.import_tests(imp);
+            self.bring(ns, imp.members, imp.recursive, &tests, set, 0);
+            // 取り込んだ名前空間の中の、private でない import も取り込む（その import の絞り込みに合うものだけ）
             for inner in self
                 .p
                 .import_list
@@ -545,7 +551,8 @@ impl<'a> Builder<'a> {
                 .filter(|i| i.pe == Some(ns) && !i.private)
             {
                 if let Some(n2) = self.lookup(&inner.path, inner.pe) {
-                    self.bring(n2, inner.members, inner.recursive, set, 0);
+                    let inner_tests = self.import_tests(inner);
+                    self.bring(n2, inner.members, inner.recursive, &inner_tests, set, 0);
                 }
             }
         }
@@ -560,6 +567,7 @@ impl<'a> Builder<'a> {
     /// - `ns`：取り込む名前空間か要素の宣言の番号
     /// - `members`：中身を取り込むか（false なら `ns` そのもの）
     /// - `recursive`：入れ子の中身まで取り込むか
+    /// - `tests`：絞り込み。すべてに合う宣言だけを取り込む（空なら絞り込まない）
     /// - `set`：足す先
     /// - `depth`：たどった深さ
     fn bring(
@@ -567,22 +575,109 @@ impl<'a> Builder<'a> {
         ns: usize,
         members: bool,
         recursive: bool,
+        tests: &[Filter],
         set: &mut HashSet<usize>,
         depth: usize,
     ) {
+        let passes = |i: usize| tests.iter().all(|t| t.test(self.e(i)));
         if !members {
-            set.insert(ns);
+            if passes(ns) {
+                set.insert(ns);
+            }
             return;
         }
         for &c in &self.e(ns).children {
             if self.hidden(c) {
                 continue;
             }
-            set.insert(c);
+            if passes(c) {
+                set.insert(c);
+            }
+            // 絞り込みに合わない入れ物の中にも、合う要素があるかもしれないので、中はたどる
             if recursive && depth < 16 {
-                self.bring(c, true, true, set, depth + 1);
+                self.bring(c, true, true, tests, set, depth + 1);
             }
         }
+    }
+
+    /// `import` 1 つに掛かる絞り込みの式（FilterPackage・ElementFilterMember、8.2.2.5・7.5.4）。`import` の角括弧の式と、
+    /// それを書いた package の直下の `filter` の式を、書いた順に並べる。
+    ///
+    /// # 引数
+    ///
+    /// - `imp`：`import`
+    ///
+    /// # 戻り値
+    ///
+    /// 式の文字列（角括弧のもの、続けて package のもの）。どちらも無ければ空。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "package F { import Lib::*[@A]; filter @B; }" の import
+    /// import_filters(imp) → ["@A", "@B"]
+    /// ```
+    pub(crate) fn import_filters(&self, imp: &'a Import) -> Vec<&'a str> {
+        let of_package = imp
+            .pe
+            .map(|pe| &self.entries[pe])
+            .filter(|e| e.kind.ends_with("package"))
+            .and_then(|e| e.filters.as_ref());
+        imp.filters
+            .iter()
+            .chain(of_package.into_iter().flatten())
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// `import` 1 つに掛かる絞り込みのうち、扱える式を読んだもの。扱えない式（値の比較など）は使わない
+    /// （`unusable_import_filters` が知らせる）。
+    ///
+    /// # 引数
+    ///
+    /// - `imp`：`import`
+    ///
+    /// # 戻り値
+    ///
+    /// 読めた絞り込み。取り込むのは、すべてに合う宣言だけ。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "import Lib::*[@Safety][level > 1];" の import（Safety は metadata def）
+    /// import_tests(imp) → [Metadata("Safety")]   // 値の比較は読めないので入れない
+    /// // "import Lib::*;" の import
+    /// import_tests(imp) → []
+    /// ```
+    fn import_tests(&self, imp: &'a Import) -> Vec<Filter> {
+        self.import_filters(imp)
+            .into_iter()
+            .filter_map(|f| filter_of(f, |n| self.is_metadata_def(n)))
+            .collect()
+    }
+
+    /// その名前のメタデータの定義（`metadata def`）があるか。絞り込みの `@X` が、メタクラスかメタデータかを見分ける。
+    ///
+    /// # 引数
+    ///
+    /// - `name`：名前
+    ///
+    /// # 戻り値
+    ///
+    /// モデルのどこかに、その名前の `metadata def` があれば true。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "package P { metadata def Safety; part def A; }" のとき
+    /// is_metadata_def("Safety") → true
+    /// is_metadata_def("A")      → false   // 定義だが、メタデータの定義ではない
+    /// is_metadata_def("Nope")   → false
+    /// ```
+    pub(crate) fn is_metadata_def(&self, name: &str) -> bool {
+        self.by_name
+            .get(name)
+            .is_some_and(|l| l.iter().any(|&i| self.entries[i].kind == "metadata def"))
     }
 
     /// 宣言 `i` が `private`・`protected` で、持ち主の名前空間の外へ見せないものか。
@@ -686,7 +781,7 @@ impl<'a> Builder<'a> {
     /// - `pos`：問題の位置（UTF-16 のオフセット）
     /// - `msg`：画面に出す文
     /// - `kind`：問題の種類。None はエラー、`Some("gap")` はトレースの抜け、`Some("unsupported")` はまだ扱えない構文
-    pub(crate) fn problem(&mut self, pos: usize, msg: String, kind: Option<&'static str>) {
+    pub(crate) fn problem(&mut self, pos: usize, msg: Message, kind: Option<&'static str>) {
         // まだ扱えない構文は、それ自体が知らせの種類（F-EDIT-11）
         let code = kind.filter(|k| *k == "unsupported");
         self.model.problems.push(Problem {
@@ -1051,6 +1146,7 @@ impl<'a> Builder<'a> {
             from_port: None,
             to_port: None,
             end_label: None,
+            meta: None,
         });
         self.model.edges.len() - 1
     }
@@ -1151,38 +1247,56 @@ impl<'a> Builder<'a> {
             if u.is_def || u.ty.is_empty() || u.kind == "package" {
                 continue;
             }
-            let Some(t) = self.def_of(&u.ty_path, u.pe) else {
-                if !is_lib(&u.ty_path, self.quantities_imported)
-                    && u.kind != "subject"
-                    && !(u.kind == "view" && is_standard_view(&u.ty))
-                {
-                    let who = if u.name.is_empty() { &u.kind } else { &u.name };
-                    self.problem(
-                        u.start,
-                        format!("型「{}」が見つかりません（{who}）", shown_path(&u.ty_path)),
-                        None,
-                    );
-                }
-                continue;
-            };
-            let tn = self.node_of.get(&t).copied();
-            let un = self.node_of.get(&i).copied();
-            let pn = u.pe.and_then(|pe| self.node_of.get(&pe).copied());
-            let src = Span {
-                start: u.start,
-                end: u.end,
-            };
-            if let Some(un) = un {
-                if let Some(tn) = tn {
-                    self.add_edge("defined", un, tn, String::new(), src);
-                }
-            } else if let (true, Some(pn), Some(tn)) =
-                (COMP_KINDS.contains(&u.kind.as_str()), pn, tn)
-                && u.pe != Some(t)
-            {
-                let ed = self.add_edge("comp", pn, tn, u.name.clone(), src);
-                self.model.edges[ed].end_label = end_label(u);
+            self.typing(i, &u.ty_path, &u.ty);
+            // 2 つめ以降の型（`part x : A, B;`）にも、同じ線を引き、見つからなければ知らせる
+            for t in &u.more_types {
+                self.typing(i, &t.path, &t.name);
             }
+        }
+    }
+
+    /// 使用の型 1 つを、型付けの線（defined）か、部品として持つ線（comp）にする。型が見つからなければ問題にする
+    /// （標準ライブラリの型・`subject`・標準ビュー定義を型にした view は、問題にしない）。
+    ///
+    /// # 引数
+    ///
+    /// - `i`：使用の宣言の番号
+    /// - `path`：型の修飾名（`Q::A`）
+    /// - `name`：型の名前（修飾名の最後の部分。標準ビュー定義かどうかを見る）
+    fn typing(&mut self, i: usize, path: &str, name: &str) {
+        let u = &self.entries[i];
+        let Some(t) = self.def_of(path, u.pe) else {
+            if !is_lib(path, self.quantities_imported)
+                && u.kind != "subject"
+                && !(u.kind == "view" && is_standard_view(name))
+            {
+                let who = if u.name.is_empty() { &u.kind } else { &u.name };
+                self.problem(
+                    u.start,
+                    Message::new("model.type-missing")
+                        .arg("name", shown_path(path))
+                        .arg("who", who),
+                    None,
+                );
+            }
+            return;
+        };
+        let tn = self.node_of.get(&t).copied();
+        let un = self.node_of.get(&i).copied();
+        let pn = u.pe.and_then(|pe| self.node_of.get(&pe).copied());
+        let src = Span {
+            start: u.start,
+            end: u.end,
+        };
+        if let Some(un) = un {
+            if let Some(tn) = tn {
+                self.add_edge("defined", un, tn, String::new(), src);
+            }
+        } else if let (true, Some(pn), Some(tn)) = (COMP_KINDS.contains(&u.kind.as_str()), pn, tn)
+            && u.pe != Some(t)
+        {
+            let ed = self.add_edge("comp", pn, tn, u.name.clone(), src);
+            self.model.edges[ed].end_label = end_label(u);
         }
     }
 
@@ -1215,7 +1329,7 @@ impl<'a> Builder<'a> {
                     if let Some(who) = missing {
                         self.problem(
                             r.start,
-                            format!("「満たす」関係の相手「{who}」が見つかりません（satisfy）"),
+                            Message::new("model.satisfy-end-missing").arg("name", who),
                             None,
                         );
                         continue;
@@ -1239,7 +1353,7 @@ impl<'a> Builder<'a> {
                     if er.is_none() {
                         self.problem(
                             r.start,
-                            format!("「検証する」関係の相手「{req}」が見つかりません（verify）"),
+                            Message::new("model.verify-end-missing").arg("name", req),
                             None,
                         );
                         continue;
@@ -1267,7 +1381,7 @@ impl<'a> Builder<'a> {
                             let shown = if path.is_empty() { ty } else { path };
                             self.problem(
                                 r.start,
-                                format!("扱う関心事「{shown}」が見つかりません（frame）"),
+                                Message::new("model.frame-concern-missing").arg("name", shown),
                                 None,
                             );
                         }
@@ -1278,11 +1392,16 @@ impl<'a> Builder<'a> {
                     if let Some(who) = self.missing_end(ends, pe) {
                         self.problem(
                             r.start,
-                            format!("線の接続先「{who}」が見つかりません（connect）"),
+                            Message::new("model.line-end-missing")
+                                .arg("name", who)
+                                .arg("rel", "connect"),
                             None,
                         );
                     } else if let Some(miss) = self.missing_chain(ends, pe) {
-                        let msg = format!("線の接続先{miss}が見つかりません（connect）");
+                        let msg = Message::new("model.line-end-step-missing")
+                            .arg("chain", miss.chain)
+                            .arg("step", miss.step)
+                            .arg("rel", "connect");
                         self.problem(r.start, msg, None);
                     }
                 }
@@ -1308,7 +1427,9 @@ impl<'a> Builder<'a> {
                         let who = if ea.is_none() { ra } else { rb };
                         self.problem(
                             r.start,
-                            format!("線の接続先「{who}」が見つかりません（{rel}）"),
+                            Message::new("model.line-end-missing")
+                                .arg("name", who)
+                                .arg("rel", rel),
                             None,
                         );
                         continue;
@@ -1339,7 +1460,10 @@ impl<'a> Builder<'a> {
                     };
                     for (head, x) in [(ea, ra), (eb, rb)] {
                         if let Some(miss) = self.chain_miss(head, x, checked) {
-                            let msg = format!("線の接続先{miss}が見つかりません（{rel}）");
+                            let msg = Message::new("model.line-end-step-missing")
+                                .arg("chain", miss.chain)
+                                .arg("step", miss.step)
+                                .arg("rel", rel);
                             self.problem(r.start, msg, None);
                         }
                     }
@@ -1355,9 +1479,7 @@ impl<'a> Builder<'a> {
                             let who = if a.is_none() { ra } else { rb };
                             self.problem(
                                 r.start,
-                                format!(
-                                    "「導出」関係の相手「{who}」が見つかりません（derivation）"
-                                ),
+                                Message::new("model.derive-end-missing").arg("name", who),
                                 None,
                             );
                         }
@@ -1369,10 +1491,15 @@ impl<'a> Builder<'a> {
                         let head = pe.and_then(|pe| self.child_named(pe, seg));
                         if head.is_none() {
                             let owner = pe.map_or("", |pe| self.e(pe).name.as_str());
-                            self.problem(r.start, format!("メッセージの相手「{seg}」が「{owner}」の中にありません（message）"), None);
+                            let msg = Message::new("model.message-end-not-inside")
+                                .arg("name", seg)
+                                .arg("owner", owner);
+                            self.problem(r.start, msg, None);
                         } else if let Some(miss) = self.chain_miss(head, x, 0) {
                             // 2 段目から先（`a.sub.e` のイベント）も、部品の中をたどって確かめる
-                            let msg = format!("メッセージの相手{miss}が見つかりません（message）");
+                            let msg = Message::new("model.message-end-step-missing")
+                                .arg("chain", miss.chain)
+                                .arg("step", miss.step);
                             self.problem(r.start, msg, None);
                         }
                     }
@@ -1383,11 +1510,13 @@ impl<'a> Builder<'a> {
                     if let Some(who) = self.missing_end(&ends, pe) {
                         self.problem(
                             r.start,
-                            format!("「結び付け」の相手「{who}」が見つかりません（bind）"),
+                            Message::new("model.bind-end-missing").arg("name", who),
                             None,
                         );
                     } else if let Some(miss) = self.missing_chain(&ends, pe) {
-                        let msg = format!("「結び付け」の相手{miss}が見つかりません（bind）");
+                        let msg = Message::new("model.bind-end-step-missing")
+                            .arg("chain", miss.chain)
+                            .arg("step", miss.step);
                         self.problem(r.start, msg, None);
                     }
                 }
@@ -1401,7 +1530,7 @@ impl<'a> Builder<'a> {
                         let who = if ea.is_none() { ra } else { rb };
                         self.problem(
                             r.start,
-                            format!("「割り当て」関係の相手「{who}」が見つかりません（allocate）"),
+                            Message::new("model.allocate-end-missing").arg("name", who),
                             None,
                         );
                         continue;
@@ -1443,7 +1572,7 @@ impl<'a> Builder<'a> {
                         let who = if ea.is_none() { ra } else { rb };
                         self.problem(
                             r.start,
-                            format!("「依存」関係の相手「{who}」が見つかりません（dependency）"),
+                            Message::new("model.dependency-end-missing").arg("name", who),
                             None,
                         );
                         continue;
@@ -1452,7 +1581,9 @@ impl<'a> Builder<'a> {
                     if let (Some(a), Some(b)) = (self.node_for(ea), self.node_for(eb))
                         && a != b
                     {
-                        self.add_edge("dependency", a, b, dependency_label(name, meta), src);
+                        let i =
+                            self.add_edge("dependency", a, b, dependency_label(name, meta), src);
+                        self.model.edges[i].meta = (!meta.is_empty()).then(|| meta.clone());
                     }
                 }
             }
@@ -1529,16 +1660,16 @@ impl<'a> Builder<'a> {
     ///
     /// # 戻り値
     ///
-    /// 見つからない段のある端の `「連鎖」の「段」`。すべて見つかるか、確かめられなければ None。
+    /// 見つからない段のある端の、連鎖と段の名前（`MissingStep`）。すべて見つかるか、確かめられなければ None。
     ///
     /// # 例
     ///
     /// ```text
     /// // "part def B { part c; } part def H { part a : B; part b; bind a.c = b; bind a.x = b; }" の H の中で
     /// missing_chain(["a.c", "b"], Some(H の番号)) → None
-    /// missing_chain(["a.x", "b"], Some(H の番号)) → Some("「a.x」の「x」")
+    /// missing_chain(["a.x", "b"], Some(H の番号)) → Some(MissingStep { chain: "a.x", step: "x" })
     /// ```
-    fn missing_chain(&self, ends: &[String], pe: Option<usize>) -> Option<String> {
+    fn missing_chain(&self, ends: &[String], pe: Option<usize>) -> Option<MissingStep> {
         ends.iter().find_map(|x| {
             let head = ref_segs(x)[0];
             self.chain_miss(self.resolve(head, pe), x, 0)
@@ -1572,7 +1703,9 @@ impl<'a> Builder<'a> {
                 .is_none()
         {
             // 要素自身の中身にも、その型の定義の中身（`part x : AB;` の AB のポート。#345）にも無い
-            let msg = format!("ポート「{seg}」が {} にありません", node.name);
+            let msg = Message::new("model.port-missing")
+                .arg("port", seg)
+                .arg("owner", node.name.as_str());
             self.problem(pos, msg, None);
         }
     }
@@ -1638,20 +1771,14 @@ impl<'a> Builder<'a> {
         for m in &p.missing_about {
             self.problem(
                 m.pos,
-                format!(
-                    "メタデータを付ける相手「{}」が見つかりません（metadata about）",
-                    m.name
-                ),
+                Message::new("model.metadata-about-missing").arg("name", m.name.as_str()),
                 None,
             );
         }
         for m in &p.missing_comment_about {
             self.problem(
                 m.pos,
-                format!(
-                    "メモを付ける相手「{}」が見つかりません（comment about）",
-                    m.name
-                ),
+                Message::new("model.comment-about-missing").arg("name", m.name.as_str()),
                 None,
             );
         }
@@ -1660,7 +1787,7 @@ impl<'a> Builder<'a> {
             let head = truncate_utf16(&u.head, 40);
             self.problem(
                 u.start,
-                format!("「{head}」は Modelith ではまだ扱えないため、図とツリーに出ません"),
+                Message::new("model.unsupported-syntax").arg("head", head),
                 Some("unsupported"),
             );
         }
@@ -1762,34 +1889,27 @@ impl<'a> Builder<'a> {
                 format!("<'{}'> {}", n.short, n.name)
             };
             let pos = self.e(n.entry).start;
-            let mut gap =
-                |code: &'static str, msg: &str| gaps.push((pos, code, format!("{label}：{msg}")));
+            let mut gap = |code: &'static str, msg: &'static str| {
+                gaps.push((
+                    pos,
+                    code,
+                    Message::new(msg).arg("requirement", label.as_str()),
+                ));
+            };
             let edges = &self.model.edges;
             if i == 0 {
                 if !has(edges, "derive", false, &n.key) {
-                    gap(
-                        "trace.derive",
-                        "どの下位の要求にも展開されていません（derivation）",
-                    );
+                    gap("trace.derive", "model.trace-not-expanded");
                 }
             } else {
                 if !has(edges, "derive", true, &n.key) {
-                    gap(
-                        "trace.derive",
-                        "導出元の上位の要求がありません（derivation）",
-                    );
+                    gap("trace.derive", "model.trace-no-source");
                 }
                 if !has(edges, "satisfy", false, &n.key) {
-                    gap(
-                        "trace.satisfy",
-                        "この要求を満たす要素がありません（satisfy）",
-                    );
+                    gap("trace.satisfy", "model.trace-not-satisfied");
                 }
                 if !has(edges, "verify", false, &n.key) {
-                    gap(
-                        "trace.verify",
-                        "この要求を確かめる検証がありません（verify）",
-                    );
+                    gap("trace.verify", "model.trace-not-verified");
                 }
             }
         }

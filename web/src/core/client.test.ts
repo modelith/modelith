@@ -75,6 +75,20 @@ describe("CoreClient（版つきのやり取り）", () => {
     expect(got[0]?.M.nodeOf.get(got[0].P.entries[1]!)?.key).toBe("A");
   });
 
+  it("テキストを送ってから解析結果が届くまでの時間を渡す（解析の時間。ADR-0026）", () => {
+    // Arrange
+    const w = fakeWorker();
+    let clock = 1000;
+    const times: number[] = [];
+    const c = new CoreClient(w.port, (_v, _P, _M, _f, ms) => times.push(ms), { now: () => clock });
+    // Act
+    c.sync("package P;");
+    clock = 1035;
+    w.deliver();
+    // Assert
+    expect(times).toEqual([35]);
+  });
+
   it("同じテキストは送り直さない（境界値）", () => {
     // Arrange
     const { c } = client();

@@ -9,6 +9,7 @@ use super::position::Positions;
 use super::{
     PlacedEdit, check_message, place_diagnostics, required_permission, resolve_edits, snapshot,
 };
+use crate::Message;
 
 /// 行・列の範囲を作る。
 fn range(sl: u32, sc: u32, el: u32, ec: u32) -> Range {
@@ -168,10 +169,7 @@ fn resolve_edits_refuses_overlapping_edits() {
     // Act
     let got = resolve_edits("abc", &edits);
     // Assert
-    assert_eq!(
-        got,
-        Err("変更案の範囲が重なっているため、適用しませんでした".to_owned())
-    );
+    assert_eq!(got, Err(Message::new("plugin.edits-overlap")));
 }
 
 #[test]
@@ -181,7 +179,7 @@ fn resolve_edits_refuses_two_edits_at_the_same_start() {
     // Act
     let got = resolve_edits("abc", &edits);
     // Assert
-    assert!(got.is_err());
+    assert_eq!(got, Err(Message::new("plugin.edits-overlap")));
 }
 
 #[test]
@@ -191,10 +189,7 @@ fn resolve_edits_refuses_a_range_past_the_text() {
     // Act
     let got = resolve_edits("abc", &edits);
     // Assert
-    assert_eq!(
-        got,
-        Err("変更案の範囲がテキストの外を指しているため、適用しませんでした".to_owned())
-    );
+    assert_eq!(got, Err(Message::new("plugin.edit-outside")));
 }
 
 #[test]
@@ -291,10 +286,9 @@ fn check_message_refuses_edits_without_the_permission() {
     // Assert
     assert_eq!(
         got,
-        Err(
-            "宣言していない権限（edits:propose）が要るメッセージ（proposeEdits）のため、使いませんでした"
-                .to_owned()
-        )
+        Err(Message::new("plugin.permission-missing")
+            .arg("permission", "edits:propose")
+            .arg("type", "proposeEdits"))
     );
 }
 
@@ -322,7 +316,12 @@ fn check_message_refuses_diagnostics_without_model_read() {
     // Act
     let got = check_message("abc", json, &[Permission::EditsPropose]);
     // Assert
-    assert!(got.is_err());
+    assert_eq!(
+        got,
+        Err(Message::new("plugin.permission-missing")
+            .arg("permission", "model:read")
+            .arg("type", "diagnostics"))
+    );
 }
 
 #[test]
@@ -335,12 +334,12 @@ fn check_message_refuses_malformed_messages() {
         "[]",
     ];
     // Act
-    let got: Vec<bool> = bad
+    let got: Vec<Option<&str>> = bad
         .iter()
-        .map(|j| check_message("", j, &[]).is_err())
+        .map(|j| check_message("", j, &[]).err().map(|m| m.code))
         .collect();
-    // Assert
-    assert_eq!(got, [true, true, true, true]);
+    // Assert（理由の文は serde_json のもの。コードだけを確かめる）
+    assert_eq!(got, [Some("plugin.message-malformed"); 4]);
 }
 
 #[test]
@@ -350,10 +349,7 @@ fn check_message_refuses_edits_outside_the_text() {
     // Act
     let got = check_message("abc", &json, &[Permission::EditsPropose]);
     // Assert
-    assert_eq!(
-        got,
-        Err("変更案の範囲がテキストの外を指しているため、適用しませんでした".to_owned())
-    );
+    assert_eq!(got, Err(Message::new("plugin.edit-outside")));
 }
 
 #[test]
@@ -422,6 +418,67 @@ fn snapshot_includes_ports_with_type_and_direction() {
         (a.ports[0].port_type.as_deref(), a.ports[0].direction),
         (Some("Power"), Some(PortDirection::Out))
     );
+}
+
+#[test]
+fn snapshot_passes_dependencies_with_their_metadata() {
+    // Arrange（印の付いた依存・印の無い依存。#derivation は導出のまま）
+    let text = "package P {\n  metadata def failureOf;\n  part def A;\n  part def B;\n  part def C;\n  #failureOf dependency from A to B;\n  dependency from C to B;\n}\n";
+    // Act
+    let s = snapshot_of(text);
+    // Assert
+    let deps: Vec<(RelationKind, &str, &str, Option<&str>)> = s
+        .relations
+        .iter()
+        .map(|r| {
+            (
+                r.kind,
+                r.from.as_str(),
+                r.to.as_str(),
+                r.metadata.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        deps,
+        [
+            (RelationKind::Dependency, "A", "B", Some("failureOf")),
+            (RelationKind::Dependency, "C", "B", None),
+        ]
+    );
+}
+
+#[test]
+fn snapshot_passes_supertypes_and_attribute_values_as_written() {
+    // Arrange（型の特殊化と、値を書いた属性・値の無い属性）
+    let text = "package P {\n  occurrence def FailureMode { attribute severityRating; attribute effect; }\n  occurrence def Stall :> FailureMode {\n    attribute :>> severityRating = 7;\n    attribute :>> effect = \"no torque\";\n    attribute note;\n  }\n}\n";
+    // Act
+    let s = snapshot_of(text);
+    // Assert
+    let stall = s.elements.iter().find(|e| e.name == "Stall").unwrap();
+    let attributes: Vec<(&str, &str)> = stall
+        .attributes
+        .iter()
+        .map(|a| (a.name.as_str(), a.value.as_str()))
+        .collect();
+    assert_eq!(
+        (stall.supertypes.as_slice(), attributes.as_slice()),
+        (
+            ["FailureMode".to_owned()].as_slice(),
+            [("severityRating", "7"), ("effect", "\"no torque\"")].as_slice()
+        )
+    );
+}
+
+#[test]
+fn snapshot_element_without_types_or_values_has_none() {
+    // Arrange（境界値: 型も属性も無い）
+    let text = "package P {\n  part def A;\n}\n";
+    // Act
+    let s = snapshot_of(text);
+    // Assert
+    let a = s.elements.iter().find(|e| e.key == "A").unwrap();
+    assert!(a.supertypes.is_empty() && a.attributes.is_empty());
 }
 
 #[test]

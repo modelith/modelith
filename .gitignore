@@ -26,14 +26,21 @@ rustc-ice-*.txt
 # Node / web
 node_modules/
 web/dist/
+# cli を配る形にしたもの（scripts/build-cli.sh）
+cli/dist/
 # Rust のコアから作る wasm（scripts/build-wasm.sh）
 web/src/core/wasm/
+# cli が PNG を書き出すときに使う wasm（scripts/build-wasm.sh）と、フォント（scripts/fetch-fonts.sh）。ADR-0029
+cli/wasm/
+cli/fonts/
 web/test-results/
 web/playwright-report/
 
 # 非公開のモック（ADR-0002）。各自のローカルにだけ置き、コミットしない
 reference/mock/
 web/reports/
+cli/reports/
+.stryker-tmp/
 
 # 公開（scripts/pages-build.sh）でテストが落ちたときの結果
 pages-test-results/

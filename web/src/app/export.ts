@@ -2,6 +2,7 @@
 // 図の中身の作り方は diagram-export.ts にあり、ここは画面の状態（S）から図の内容・配置・描き方を集めて渡す。
 
 import type { DiagramImage } from "../render/diagram-export";
+import { t } from "../l10n";
 import { drawioDocument, svgDocument } from "../render/diagram-export";
 import { selectionContent } from "./export-range";
 import { S } from "./state";
@@ -68,13 +69,41 @@ export async function rasterize(image: DiagramImage, scale: number, type: string
   canvas.width = Math.max(1, Math.round(image.width * scale));
   canvas.height = Math.max(1, Math.round(image.height * scale));
   const g = canvas.getContext("2d");
-  if (!g) throw new Error("画像を作れませんでした");
+  if (!g) throw new Error(t("app-files-image-not-made"));
   if (!transparent || type === "image/jpeg") {
     g.fillStyle = "#FFFFFF";
     g.fillRect(0, 0, canvas.width, canvas.height);
   }
   g.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("画像を作れませんでした"))), type, 0.92));
+  // `canvas.toBlob` は使わない。ブラウザの手が空いたときに変換を進める作りで、画面が動いていない間は終わらないことがある
+  // （「画像をコピー」が、成功も失敗も知らせずに止まった。#310）。その場で変換する `toDataURL` から作る
+  const blob = dataUrlBlob(canvas.toDataURL(type, 0.92));
+  if (!blob) throw new Error(t("app-files-image-not-made"));
+  return blob;
+}
+
+/**
+ * `data:` の URL（base64）を、バイト列（Blob）にする。
+ *
+ * @param url `data:<種類>;base64,<中身>` の形の URL（`canvas.toDataURL` の結果）
+ * @returns その種類の Blob。base64 の `data:` の URL でない・中身が空・中身を読めないときは null
+ * @example
+ * dataUrlBlob("data:image/png;base64,iVBORw0KGgo=") // → 種類 "image/png"、8 バイトの Blob
+ * dataUrlBlob("data:,")                             // → null（大きすぎるキャンバスなどで、ブラウザが画像を作れなかったとき）
+ * dataUrlBlob("https://example.com/a.png")          // → null
+ */
+export function dataUrlBlob(url: string): Blob | null {
+  const m = /^data:([^;,]+);base64,(.+)$/.exec(url);
+  if (!m) return null;
+  let binary: string;
+  try {
+    binary = atob(m[2] ?? "");
+  } catch {
+    return null;
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: m[1] ?? "" });
 }
 
 /**
@@ -85,14 +114,14 @@ export async function rasterize(image: DiagramImage, scale: number, type: string
  * @example
  * copyFailureText(new DOMException("denied", "NotAllowedError"))
  *   // → "画像をコピーできませんでした。ブラウザがクリップボードへの書き込みを許しませんでした。ブラウザの許可を確かめるか、PNG 画像としてエクスポートしてください"
- * copyFailureText(new Error("このブラウザは画像のコピーに対応していません"))
+ * copyFailureText(new Error("This browser cannot copy images"))
  *   // → "画像をコピーできませんでした。このブラウザでは、PNG 画像としてエクスポートしてください"
  */
 export function copyFailureText(e: unknown): string {
   if (e instanceof Error && e.name === "NotAllowedError") {
-    return "画像をコピーできませんでした。ブラウザがクリップボードへの書き込みを許しませんでした。ブラウザの許可を確かめるか、PNG 画像としてエクスポートしてください";
+    return t("app-files-copy-image-denied");
   }
-  return "画像をコピーできませんでした。このブラウザでは、PNG 画像としてエクスポートしてください";
+  return t("app-files-copy-image-unsupported");
 }
 
 /**
@@ -102,7 +131,7 @@ export function copyFailureText(e: unknown): string {
  * @returns 書き込めたら解決し、ブラウザが許さなければ失敗する Promise
  */
 export async function copyImage(png: Promise<Blob>): Promise<void> {
-  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("このブラウザは画像のコピーに対応していません");
+  if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("This browser cannot copy images");
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 

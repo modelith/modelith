@@ -559,6 +559,8 @@ const scenes: Scene[] = [
     title: "F-TRACE-2: トレースの抜けを押して、図の要素に足りない関係の案内を出したところ",
     shot: "trace-gap-guide",
     act: async (page) => {
+      // 抜けのある要素は光る（pulse）。撮るときに光を途中で止めると、重なる「＋」の丸の縁が実行ごとに変わるので、初めから光らせない
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.locator("#btnGaps").click();
       await expect(page.locator("#insp .gapguide")).toContainText("この要求を確かめる検証がありません");
       // 図と案内（インスペクタ）だけを撮る。タブバーの「＋」の縁は、実行ごとに 1 画素の揺れが出るので入れない

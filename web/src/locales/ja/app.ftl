@@ -2,7 +2,7 @@
 
 # まだ何も書いていないファイルの、始め方の案内（F-EDIT-14）
 app-empty-title = 最初の要素を置いてみましょう
-app-empty-text = 上の道具から選んで置くことも、テキストに書くこともできます。
+app-empty-text = 道具で置いても、テキストに書いても作れます。
 app-empty-part = 部品を置く
 app-empty-requirement = 要求を置く
 app-empty-sample = サンプルを見る

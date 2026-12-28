@@ -434,6 +434,26 @@ const scenes: Scene[] = [
     },
   },
   {
+    title: "F-GUIDE-1: 初めて使う人への操作の案内",
+    shot: "first-guide",
+    act: async (page) => {
+      await page.locator("#helpMenu > summary").click();
+      await page.locator("#btnGuide").click();
+      return [page.locator("#guide")];
+    },
+  },
+  {
+    title: "F-EDIT-14: まだ何も書いていないファイルの始め方",
+    shot: "empty-file",
+    act: async (page) => {
+      await page.locator("#fileMenu > summary").click();
+      await page.locator("#btnNew").click();
+      await expect(page.locator("#empty")).toBeVisible();
+      await page.mouse.move(0, 0);
+      return [page.locator("#main")];
+    },
+  },
+  {
     title: "F-FILE-14: 開いているファイルが無いときの画面",
     shot: "no-open-files",
     act: async (page) => {

@@ -55,14 +55,15 @@ test("F-GUIDE-1: 前から使っている人（図のタブの記憶がある）
   // Arrange
   await openApp(page);
   await page.evaluate(() => localStorage.removeItem("modelith-guide"));
-  await page.locator("#fileMenu > summary").click();
-  await page.locator("#btnNew").click();
   // Act
   await page.reload();
-  await expect(page.locator("#docName")).toHaveText("untitled-1.sysml");
+  await page.locator("#gNodes .node").first().waitFor();
   // Assert
   await expect(page.locator("#guide")).toBeHidden();
-  // Act
+  // Act（別のファイルを表示していても、サンプルに戻って始まる）
+  await page.locator("#fileMenu > summary").click();
+  await page.locator("#btnNew").click();
+  await expect(page.locator("#docName")).toHaveText("untitled-1.sysml");
   await page.locator("#helpMenu > summary").click();
   await page.locator("#btnGuide").click();
   // Assert

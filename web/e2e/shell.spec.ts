@@ -233,3 +233,15 @@ test("F-EXP-1・F-EXP-2: 「やめる」で閉じると、何もダウンロー�
   await expect(page.locator("#exportDialog")).toBeHidden();
   expect(downloads).toBe(0);
 });
+
+test("F-VIEW-2: タブが並びきらない幅でも、図を開く「＋」は見えていて押せる", async ({ page }) => {
+  // Arrange（名前の長いタブが 4 つ並ぶサンプルを、図の幅が狭くなる画面で開く）
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openApp(page);
+  // Act
+  const add = page.locator(".tabadd > summary");
+  // Assert
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await add.click();
+  await expect(page.locator('.tabadd [data-open="structure"]')).toBeVisible();
+});

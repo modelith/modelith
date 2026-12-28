@@ -99,7 +99,8 @@ main[data-tree="off"] .treepane,main[data-tree="off"] #splitTree,main[data-text=
 .tab.mv span{font-style:italic}
 .tab .x{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1;color:var(--ink2);border-radius:4px}
 .tab .x:hover{background:var(--panel2);color:var(--ink)}
-.tabadd{margin:0 0 4px 4px}
+/* タブが並びきらないときも、図を開く「＋」が隠れないよう右端に留める */
+.tabadd{position:sticky;right:0;z-index:30;flex:none;margin:0;padding:0 0 4px 4px;background:var(--panel2)}
 .tabadd>summary{padding:3px 9px;font-size:14px;line-height:1}
 /* ＋メニューの項目の下の行（SysML v2 の標準ビュー）。ツールチップの出ない、ホバーの無い狭い画面でだけ見せる */
 .tabadd .vname small{display:none}
@@ -119,6 +120,7 @@ main[data-tree="off"] .treepane,main[data-tree="off"] #splitTree,main[data-text=
 .toolbar .subbar{border:0;background:transparent;padding:0}
 .toolbar>button{padding:4px 10px;font-size:12px}
 .canvaswrap.placing,.canvaswrap.placing svg{cursor:crosshair}
+.canvaswrap.placing .empty{display:none}
 .canvaswrap.panning,.canvaswrap.panning svg{cursor:grab}
 .canvaswrap.panning svg:active{cursor:grabbing}
 .canvaswrap.dropok{box-shadow:inset 0 0 0 2px var(--sel)}
@@ -425,7 +427,8 @@ main[data-nodoc] .toast{z-index:30}
 .menu .pop button[hidden]{display:none}
 /* ---- 初めて使う人への操作の案内（F-GUIDE-1） ---- */
 .guide{flex:none;margin:8px;padding:10px 12px;border:1px solid var(--sel);border-radius:8px;background:var(--panel);font-size:12px;line-height:1.6}
-.guide[hidden]{display:none}
+/* 空のファイルでは試す要素が無いので、図の上の始め方（F-EDIT-14）に任せる */
+.guide[hidden],main:has(#empty:not([hidden]) [data-start]) .guide{display:none}
 .guide .ghead{display:flex;align-items:center;justify-content:space-between;font-size:13px}
 .guide .ghead button{border:0;background:transparent;padding:0 5px;color:var(--ink2);font-size:14px;line-height:1.4}
 .guide p{margin:4px 0 8px;color:var(--ink2)}

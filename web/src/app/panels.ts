@@ -439,6 +439,19 @@ export function openTab(view: string, ctx?: string | null, opts: { keepSel?: boo
 }
 
 /**
+ * 図のタブを、渡したビューの並びに置き換え、先頭のタブを表示する（サンプルを開いたとき。F-FILE-20）。対象のある図は、既定の対象にする。
+ *
+ * @param views ビューの ID（並べる順）。空なら何もしない
+ */
+export function openTabs(views: readonly string[]): void {
+  if (!views.length) return;
+  S.tabs = views.map((view) => ({ id: tabSeq++, view, ctx: defaultCtx(view), phase: "" }));
+  S.tabId = null;
+  const first = S.tabs[0];
+  if (first) activateTab(first.id, { fit: true });
+}
+
+/**
  * タブを閉じる。最後の 1 つは閉じない。表示中のタブを閉じたら、1 つ前（無ければ先頭）のタブに切り替える。
  *
  * @param id 閉じるタブの id

@@ -24,6 +24,8 @@ export interface SampleChoice {
   title: string;
   /** 一覧の名前の下に出す説明（何を学べるか）。 */
   note: string;
+  /** 開いたときに並べる図のタブ（ビューの ID。先頭を表示する）。説明に書いた図を、探さずに見られるようにする。 */
+  views: string[];
   doc: SampleDoc;
 }
 
@@ -41,10 +43,10 @@ export const START_SAMPLE: SampleDoc = { name: "electric-kettle.sysml", text: KE
  */
 export function sampleChoices(): SampleChoice[] {
   return [
-    { id: "intro-requirements", title: t("app-files-samples-intro-requirements-title"), note: t("app-files-samples-intro-requirements-note"), doc: { name: "intro-requirements.sysml", text: REQUIREMENTS, layout: "" } },
-    { id: "intro-structure", title: t("app-files-samples-intro-structure-title"), note: t("app-files-samples-intro-structure-note"), doc: { name: "intro-structure.sysml", text: STRUCTURE, layout: "" } },
-    { id: "intro-behavior", title: t("app-files-samples-intro-behavior-title"), note: t("app-files-samples-intro-behavior-note"), doc: { name: "intro-behavior.sysml", text: BEHAVIOR, layout: "" } },
-    { id: "electric-kettle", title: t("app-files-samples-electric-kettle-title"), note: t("app-files-samples-electric-kettle-note"), doc: START_SAMPLE },
-    { id: "delivery-drone", title: t("app-files-samples-delivery-drone-title"), note: t("app-files-samples-delivery-drone-note"), doc: { name: "delivery-drone.sysml", text: DRONE, layout: "" } },
+    { id: "intro-requirements", title: t("app-files-samples-intro-requirements-title"), note: t("app-files-samples-intro-requirements-note"), views: ["trace"], doc: { name: "intro-requirements.sysml", text: REQUIREMENTS, layout: "" } },
+    { id: "intro-structure", title: t("app-files-samples-intro-structure-title"), note: t("app-files-samples-intro-structure-note"), views: ["ibd", "structure"], doc: { name: "intro-structure.sysml", text: STRUCTURE, layout: "" } },
+    { id: "intro-behavior", title: t("app-files-samples-intro-behavior-title"), note: t("app-files-samples-intro-behavior-note"), views: ["stm", "afv", "seq"], doc: { name: "intro-behavior.sysml", text: BEHAVIOR, layout: "" } },
+    { id: "electric-kettle", title: t("app-files-samples-electric-kettle-title"), note: t("app-files-samples-electric-kettle-note"), views: ["trace", "control", "ibd", "seq"], doc: START_SAMPLE },
+    { id: "delivery-drone", title: t("app-files-samples-delivery-drone-title"), note: t("app-files-samples-delivery-drone-note"), views: ["trace", "ibd", "stm"], doc: { name: "delivery-drone.sysml", text: DRONE, layout: "" } },
   ];
 }

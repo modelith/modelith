@@ -30,7 +30,7 @@ import { idbBrowserPlugins, idbPluginData } from "../plugins/browser-store";
 import { importedDocName } from "../plugins/transfer";
 import { projectNotice, projectTitle } from "./project";
 import { coreClient, loadLayout, onAnalyzedProject, onLayoutChange, onTextChange, renderProblems, reparse, setText, settled, toast, toastFailure } from "./sync";
-import { moveDocTabsMemory, switchDocTabs } from "./panels";
+import { moveDocTabsMemory, openTabs, switchDocTabs } from "./panels";
 import { closeCtx, openCtx, type CtxItem } from "./ctxmenu";
 import { deleteFolderText, deleteText, FILE_MENU_LABEL, fileMenuItems, type FileMenuAction, type FileMenuTarget } from "./file-menu";
 import { docTabsId } from "./doc-tabs";
@@ -424,7 +424,7 @@ export function openStartSample(): void {
 }
 
 /**
- * サンプルの一覧（分野ごとの名前と説明）を出し、選んだサンプルを開く（「サンプルを開く」。F-FILE-20）。
+ * サンプルの一覧（分野ごとの名前と説明）を出し、選んだサンプルを、説明に書いた図のタブを並べて開く（「サンプルを開く」。F-FILE-20）。
  * 始めは一覧の最初のサンプルを選んでおく。やめたら何もしない。
  */
 async function chooseSample(): Promise<void> {
@@ -436,7 +436,12 @@ async function chooseSample(): Promise<void> {
   ], undefined, undefined, { label: t("app-files-samples-pick-label"), value: first.id, options: sampleList.map((s) => ({ id: s.id, label: s.title, note: s.note })) });
   if (r?.id !== "ok") return;
   const picked = sampleList.find((s) => s.id === r.option);
-  if (picked) openSample(picked.doc);
+  if (!picked) return;
+  openSample(picked.doc);
+  // 図の対象は解析結果から選ぶので、届いてから開く。待つ間に別のファイルへ移っていたら、そのファイルのタブは変えない
+  const key = shownKey;
+  await settled();
+  if (shownKey === key) openTabs(picked.views);
 }
 
 /**
@@ -1840,11 +1845,12 @@ interface Sample {
   layout: string;
 }
 
-/** 「サンプルを開く」の一覧の 1 件（一覧の中で変わらない名前・一覧に出す名前・説明・サンプルの文書）。 */
+/** 「サンプルを開く」の一覧の 1 件（一覧の中で変わらない名前・一覧に出す名前・説明・開いたときに並べる図・サンプルの文書）。 */
 interface SampleChoice {
   id: string;
   title: string;
   note: string;
+  views: string[];
   doc: Sample;
 }
 

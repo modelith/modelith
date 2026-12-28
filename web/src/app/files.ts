@@ -16,7 +16,7 @@ import { t } from "../l10n";
 import { fit } from "./canvas";
 import { ask } from "./dialog";
 import { $, closest, esc, isFormField, store } from "./dom";
-import { globalShortcut } from "./keyboard";
+import { composing, globalShortcut } from "./keyboard";
 import { modalOpen } from "./modal";
 import { flushEdit } from "./editor";
 import { download } from "./export";
@@ -1391,6 +1391,7 @@ function startRename(target: ListTarget): void {
   input.oninput = show;
   input.onkeydown = (ev) => {
     ev.stopPropagation();
+    if (composing(ev)) return;
     if (ev.key === "Enter") {
       ev.preventDefault();
       if (!show()) finish(true);

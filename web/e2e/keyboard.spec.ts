@@ -266,3 +266,43 @@ test.describe("エクスプローラー（#266）", () => {
     await expect(page.locator("#dialog")).toBeVisible();
   });
 });
+
+test("Q-8: 日本語の変換を確定する Enter では、名前もダイアログも決めない。変換の後の Enter で決める", async ({ page }) => {
+  // Arrange（変換中の Enter は、ブラウザが isComposing を付けて送る）
+  const composingEnter = (sel: string): Promise<void> =>
+    page.locator(sel).evaluate((el) => void el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })));
+  await openApp(page);
+  await page.locator('#gNodes .node[data-key="QuickBoilNeed"]').click();
+  await page.locator('#insp [data-act="rename"]').click();
+  await page.locator("#renameIn").fill("早く沸く");
+  // Act & Assert（要素の名前）
+  await composingEnter("#renameIn");
+  await expect(page.locator("#renameIn")).toBeVisible();
+  await page.locator("#renameIn").press("Enter");
+  await expect(page.locator("#insp")).toContainText("早く沸く");
+  await expect(page.locator("#renameIn")).toHaveCount(0);
+  // Act & Assert（ダイアログ）
+  await page.locator("#btnSaveView").click();
+  await composingEnter("#dialog input[type=text], #dialog input:not([type])");
+  await expect(page.locator("#dialog")).toBeVisible();
+});
+
+test("Q-8: 入力欄のあるダイアログを Enter で決めても、開く前のボタンをもう一度押さない。「やめる」の上の Enter ではやめる", async ({ page }) => {
+  // Arrange
+  await openApp(page);
+  await page.locator("#fileMenu > summary").click();
+  await page.locator("#btnNew").click();
+  const place = page.locator('#empty [data-start="part def"]');
+  // Act（「やめる」の上で Enter）
+  await place.click();
+  await page.locator('#dialogButtons [data-id="cancel"]').press("Enter");
+  // Assert
+  await expect(page.locator("#dialog")).toBeHidden();
+  await expect(page.locator("#gNodes .node")).toHaveCount(0);
+  // Act（入力欄で Enter）
+  await place.click();
+  await page.keyboard.press("Enter");
+  // Assert
+  await expect(page.locator("#gNodes .node")).toHaveCount(1);
+  await expect(page.locator("#dialog")).toBeHidden();
+});

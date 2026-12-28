@@ -1,5 +1,12 @@
 # 図・パネル・問題一覧と、図からの編集の知らせ（日本語）。書き方は docs/development/l10n.md、言葉づかいは docs/development/ui-writing.md。
 
+# まだ何も書いていないファイルの、始め方の案内（F-EDIT-14）
+app-empty-title = 最初の要素を置いてみましょう
+app-empty-text = 上の道具から選んで置くことも、テキストに書くこともできます。
+app-empty-part = 部品を置く
+app-empty-requirement = 要求を置く
+app-empty-sample = サンプルを見る
+
 # 図のタブ
 app-tab-no-target = （未選択）
 app-tab-with-phase = { $label }：{ $phase }

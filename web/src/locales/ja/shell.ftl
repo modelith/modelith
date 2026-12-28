@@ -91,6 +91,14 @@ shell-minimap-close = 全体図を閉じる
 shell-close = 閉じる
 shell-resize-text = テキストの幅を変更
 shell-text-pane = SysML v2 テキスト
+shell-text-example =
+    ここに書くと、図に出ます。
+
+    例：
+    package '給水システム' {"{"}
+    {"    "}part def 'ポンプ';
+    {"    "}part def 'タンク';
+    {"}"}
 shell-edit-text-hint = テキストを編集できるようにする。もう一度押すと読み取り専用に戻す
 shell-edit-text = 編集
 shell-nodoc-title = 開いているファイルはありません

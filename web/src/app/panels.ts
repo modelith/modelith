@@ -571,6 +571,14 @@ export function initTabs(): void {
   // 表示中の図にこのファイルの要素が無いときの「すべて」の図を開くボタン（F-VIEW-17）
   $("#empty").addEventListener("click", (ev) => {
     if (closest(ev, "[data-open-all]")) openTab("all");
+    // まだ何も書いていないファイルの、始め方のボタン（F-EDIT-14）。要素は図の中央に置く
+    const kind = closest(ev, "[data-start]")?.dataset["start"];
+    if (kind) {
+      const { width, height } = $("#wrap").getBoundingClientRect();
+      S.tool = { kind };
+      placeTool(width / 2, height / 2);
+    }
+    if (closest(ev, "[data-start-sample]")) $("#btnSample").click();
   });
 
   const bar = $("#tabbar");
@@ -1245,7 +1253,7 @@ function initTree(): void {
 /* ---- サブバー（対象ブロック・フェーズ・トレースの抜け） ---- */
 /**
  * 図の上のサブバーを描き直す。作成した図ではその名前と種類、内部ブロック図・シーケンス図・アクションの流れの図では対象の選択欄、
- * 他のビューでは工程の絞り込み（工程が無ければ「フェーズ管理を始める」）を出し、工程があればトレースの抜けの件数を出す（F-TRACE-1・F-TRACE-2）。
+ * 他のビューでは工程の絞り込み（工程が無ければ「フェーズ管理を始める」。まだ要素が無ければ出さない）を出し、工程があればトレースの抜けの件数を出す（F-TRACE-1・F-TRACE-2）。
  */
 export function renderSub(): void {
   const parts: string[] = [];
@@ -1276,7 +1284,7 @@ export function renderSub(): void {
     parts.push(
       `<label>${esc(t("app-sub-phase"))}<select id="phaseFilter"><option value="">${esc(t("app-sub-phase-all"))}</option>${phases.map((p) => `<option value="${esc(p)}" ${S.phase === p ? "selected" : ""}>${esc(t("app-sub-phase-option", { phase: phaseLabel(p), count: String(S.M.nodes.filter((n) => n.phase === p).length) }))}</option>`).join("")}</select></label>`,
     );
-  } else parts.push(`<button id="btnPhaseInit">${esc(t("app-sub-phase-start"))}</button>`);
+  } else if (S.M.nodes.length) parts.push(`<button id="btnPhaseInit">${esc(t("app-sub-phase-start"))}</button>`);
   if (phases) {
     const gaps = S.M.problems.filter((p) => p.kind === "gap").length;
     parts.push(gaps ? `<button id="btnGaps" class="gapbtn">${esc(t("app-sub-gaps", { count: String(gaps) }))}</button>` : `<span class="okgap">${esc(t("app-sub-no-gaps"))}</span>`);

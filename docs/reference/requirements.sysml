@@ -165,6 +165,11 @@ package ModelithRequirements {
         requirement def <'F-EDIT-7'> NewPackageGuideReq {
             doc /* package の無いファイルで図から要素を置こうとしたら、断らずに新しい package を作るよう案内し、名前を決めて作ったうえで要素を置く */
         }
+        requirement def <'F-EDIT-14'> EmptyFileGuideReq {
+            doc /* まだ要素の無いファイルの「すべて」の図には、始め方（部品を置く・要求を置く・サンプルを見る）のボタンを出し、押すと図の中央にその要素を置く（package が無ければ F-EDIT-7）。
+                   空のテキスト欄には、そのまま書けば図に出る短い例を薄く示す。要素が 1 つでもできたら、案内を消す。
+                   まだ要素が無い間は、要素に付けて使う操作（フェーズ管理を始める）を出さない */
+        }
         requirement def <'F-EDIT-9'> WordHelpReq {
             doc /* テキストの語（SysML v2 のキーワード・標準ビューの名前・よく使う標準ライブラリの名前）の意味を、SysML v2 の構文を知らない人にも分かる言葉で示す（ADR-0014）。
                    広い画面では、語にマウスを乗せるとツールチップで示し、カーソルのある語の意味をテキストの下の 1 行に示す。コメントと文字列の中の語は説明しない */
@@ -691,6 +696,7 @@ package ModelithRequirements {
         #derivation dependency from DiagramToTextReq to EditBothWaysNeed;
         #derivation dependency from NewPackageGuideReq to EditBothWaysNeed;
         #derivation dependency from NoSilentDropReq to EditBothWaysNeed;
+        #derivation dependency from EmptyFileGuideReq to EditBothWaysNeed;
         #derivation dependency from WordHelpReq to EditBothWaysNeed;
         #derivation dependency from PhoneTextReq to AnywhereNeed;
         #derivation dependency from RenameReq to EditBothWaysNeed;
@@ -987,6 +993,7 @@ package ModelithRequirements {
         satisfy UsageDataReq by UsageReporter;
         satisfy BugReportReq by AppShell;
         satisfy FirstGuideReq by AppShell;
+        satisfy EmptyFileGuideReq by DiagramUI;
         satisfy LanguageChoiceReq by AppShell;
         satisfy LocalizedProblemsReq by Messages;
         satisfy DictionaryReq by Messages;
@@ -1651,6 +1658,13 @@ package ModelithRequirements {
                    まだ数えていない項目（ブラウザの下書き・AI の書き換え）は、0 のまま送る */
             objective {
                 verify UsageDataReq;
+            }
+        }
+        verification def EmptyFileGuideTest {
+            doc /* web/src/app/doc-tabs.test.ts：案内を出す条件（空のファイル・要素が 1 つ・ほかの図・図が自分の案内を出すとき）。web/src/app/empty-example.test.ts：テキスト欄の例が、エラー無しで読めて図に出ること。
+                   web/e2e/empty-file.spec.ts：新しいファイルで案内と例が出ること、ボタンで要素を置けて案内が消えること、サンプルの一覧を開けること、テキストに書いても案内が消えること */
+            objective {
+                verify EmptyFileGuideReq;
             }
         }
         verification def FirstGuideTest {

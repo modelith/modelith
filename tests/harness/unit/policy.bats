@@ -30,24 +30,24 @@ setup() {
 
 # --- policy_pr_base ---
 
-@test "policy_pr_base: dev 向けは何でも、main 向けは dev と修正・文書・テスト・CI・版の書き換えだけ許可する（正常系）" {
+@test "policy_pr_base: dev 向けは何でも、main 向けは dev と修正・文書・テスト・CI・版の書き換えとエージェントのブランチだけ許可する（正常系）" {
   # Arrange
-  local pairs=("dev feat/x" "dev main" "dev sync/main-into-dev" "main dev" "main fix/y" "main docs/y" "main test/y" "main ci/y" "main chore/release-v0.1.0-rc.2" "docs/a chore/b")
+  local pairs=("dev feat/x" "dev main" "dev sync/main-into-dev" "main dev" "main fix/y" "main docs/y" "main test/y" "main ci/y" "main chore/release-v0.1.0-rc.2" "main claude/x" "docs/a chore/b")
   # Act
   local results=() p
   for p in "${pairs[@]}"; do read -r base head <<<"$p"; results+=("$(status_of policy_pr_base "$base" "$head")"); done
   # Assert
-  [ "${results[*]}" = "0 0 0 0 0 0 0 0 0 0" ]
+  [ "${results[*]}" = "0 0 0 0 0 0 0 0 0 0 0" ]
 }
 
 @test "policy_pr_base: 機能・作り直し・戻しのブランチから main への PR は拒否する（異常系）" {
   # Arrange
-  local heads=(feat/x refactor/x perf/x claude/x sync/main-into-dev)
+  local heads=(feat/x refactor/x perf/x sync/main-into-dev)
   # Act
   local results=() h
   for h in "${heads[@]}"; do results+=("$(status_of policy_pr_base main "$h")"); done
   # Assert
-  [ "${results[*]}" = "1 1 1 1 1" ]
+  [ "${results[*]}" = "1 1 1 1" ]
 }
 
 @test "policy_pr_base: 戻しのブランチ（sync/*）は dev 以外に向けられない（異常系）" {

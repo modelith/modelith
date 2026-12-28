@@ -47,6 +47,7 @@ shell-layout = 整列
 shell-menu-plugins = プラグイン
 shell-plugin-list-dots = プラグインの一覧…
 shell-menu-help = ヘルプ
+shell-help-guide = 操作の案内
 shell-help-bug-report = 不具合を報告（GitHub）
 shell-help-feedback = 要望を送る（GitHub）
 shell-help-test-results = このバージョンのテスト結果

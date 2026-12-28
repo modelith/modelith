@@ -1,5 +1,6 @@
 // 図の上のポインタ操作（選択・移動・線を引く・範囲選択・パン・ピンチ）と表示範囲の調整。
 
+import { guideStep } from "./guide";
 import { $, closest } from "./dom";
 import { fitScale } from "./fit-scale";
 import { boxesOf, nearestBorder, pinPoint, W } from "../render/geometry";
@@ -487,6 +488,7 @@ function tap(d: Drag): void {
   clearSel();
   if (d.type === "life" || d.type === "node") {
     S.sel = d.key;
+    guideStep("select");
     S.selSet = new Set([d.key]);
     const n = nodeByKey(d.key);
     if (n) scrollEditorTo(n.entry.start);

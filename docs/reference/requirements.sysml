@@ -551,6 +551,14 @@ package ModelithRequirements {
                    要望は、別の項目「要望を送る（GitHub）」から、要望の下書きを開く */
         }
 
+        // ---- 初めて使う人への案内 ------------------------------------
+        requirement def <'F-GUIDE-1'> FirstGuideReq {
+            doc /* このブラウザで初めて使うときに、Modelith で何ができるかと、サンプルで試す 3 つの操作（図の要素を選ぶ・名前を変える・トレースの抜けを見る）を、
+                   画面の操作を止めないカードで示す。広い画面ではサイドバーの下、狭い画面では図の上に出し、狭い画面では次に試す操作だけを示す。
+                   操作を済ませるたびに印を付け、すべて済ませたら、新しいファイルとほかのサンプルへ案内する。途中でページを開き直したら続きから出し、閉じたらもう自動では出さない。
+                   前から使っている人には自動で出さない。「ヘルプ」の「操作の案内」から、サンプルを開いて最初からやり直せる */
+        }
+
         // ---- 言語（ADR-0027。0.3.0 で土台、0.4.0 で英語） -------------------
         requirement def <'F-L10N-1'> LanguageChoiceReq {
             doc /* 予定：0.4.0。画面の言語を、ブラウザの言語の設定から自動で選ぶ（辞書のある言語が無ければ英語）。「設定」で「自動」か言語を 1 つ選び直せ、選んだ言語はこのブラウザに残る。
@@ -675,6 +683,7 @@ package ModelithRequirements {
         #derivation dependency from ShareRolesReq to CollaborateNeed;
         #derivation dependency from UsageDataReq to FeedbackNeed;
         #derivation dependency from BugReportReq to FeedbackNeed;
+        #derivation dependency from FirstGuideReq to AnywhereNeed;
         #derivation dependency from LanguageChoiceReq to LanguageNeed;
         #derivation dependency from LocalizedProblemsReq to LanguageNeed;
         #derivation dependency from DictionaryReq to LanguageNeed;
@@ -977,6 +986,7 @@ package ModelithRequirements {
         satisfy ShareRolesReq by Server;
         satisfy UsageDataReq by UsageReporter;
         satisfy BugReportReq by AppShell;
+        satisfy FirstGuideReq by AppShell;
         satisfy LanguageChoiceReq by AppShell;
         satisfy LocalizedProblemsReq by Messages;
         satisfy DictionaryReq by Messages;
@@ -1641,6 +1651,14 @@ package ModelithRequirements {
                    まだ数えていない項目（ブラウザの下書き・AI の書き換え）は、0 のまま送る */
             objective {
                 verify UsageDataReq;
+            }
+        }
+        verification def FirstGuideTest {
+            doc /* web/src/app/guide-steps.test.ts：案内を出すか（初めて・前から使っている・閉じた・途中・壊れた記憶）と、手順の進み方。
+                   web/e2e/guide.spec.ts：初めて開いたときに案内が出て、3 つの操作で進み、最後に新しいファイルへ進めること、開き直すと続きから出ること、閉じると出ないこと、前から使っている人に出ないこと、
+                   「ヘルプ」からやり直せること、幅 390px では図の上に次の操作だけが出ること */
+            objective {
+                verify FirstGuideReq;
             }
         }
         verification def SampleCollectionTest {

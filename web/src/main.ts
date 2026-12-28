@@ -22,13 +22,14 @@ import { initWordHelp } from "./app/word-help";
 import { initTextMode } from "./app/text-mode";
 import { initExportDialog, showExportDialog } from "./app/export-dialog";
 import { initLevelsDialog, showLevelsDialog } from "./app/levels-dialog";
-import { initFiles } from "./app/files";
+import { initFiles, openStartSample } from "./app/files";
+import { initGuide, restartGuide } from "./app/guide";
 import { closeMenus, initMenuBar } from "./app/menubar";
 import { initHistory, redo, undo } from "./app/history";
 import { initInspector, renderInspector } from "./app/inspector";
 import { setSelection } from "./app/ops";
 import { createDiagram } from "./app/view-ops";
-import { applyPanes, DOC_TABS_KEY, initPanels, initTabs, loadUi, resumeTabs, saveUi, TABS_KEY, UI_KEY } from "./app/panels";
+import { applyPanes, DOC_TABS_KEY, initPanels, initTabs, isNarrow, loadUi, NARROW_QUERY, resumeTabs, saveUi, setTab, TABS_KEY, UI_KEY } from "./app/panels";
 import { loadingView, watchLoading } from "./app/loading";
 import { recoveryHtml, showStartupBox, startupErrorHtml } from "./app/recovery";
 import { highlight, render, renderMinimap } from "./app/render";
@@ -109,6 +110,26 @@ function toggleEdgeStyle(): void {
 function chooseEdgeStyle(s: "ortho" | "curve"): void {
   setEdgeStyle(s);
   render();
+}
+
+/**
+ * 操作の案内（F-GUIDE-1）をつなぐ。「ヘルプ」の「操作の案内」では、起動したときのサンプルを開き、案内の見える所を表示してから、最初の手順から出す。
+ *
+ * @param firstVisit このブラウザで初めて使うか
+ */
+function initGuideCard(firstVisit: boolean): void {
+  initGuide({
+    firstVisit,
+    narrow: window.matchMedia(NARROW_QUERY),
+    onNew: () => $("#btnNew").click(),
+    onSamples: () => $("#btnSample").click(),
+    onClose: () => toast(t("app-guide-closed")),
+  });
+  $("#btnGuide").onclick = () => {
+    openStartSample();
+    setTab(isNarrow() ? "diagram" : "tree");
+    restartGuide();
+  };
 }
 
 /** 表示中の図を自動で並べ直し、全体を表示する（図のツールバーと図のメニューの「整列」）。 */
@@ -280,6 +301,8 @@ function resetSettingsAndReload(): void {
 // 画面の組み立て。途中で失敗したら、白い画面のままにせず、保存した設定を初期化して読み直す操作を示す（Q-7）
 try {
   $("#defs").innerHTML = DEFS;
+  // 起動すると図のタブを必ず記憶するので、その記憶が無ければ、このブラウザで初めて使う（F-GUIDE-1）
+  const firstVisit = store.get(TABS_KEY) === null;
   loadUi();
   if (store.get(EDGE_KEY) === "curve") setEdgeStyle("curve");
   initInspector();
@@ -295,6 +318,7 @@ try {
   initLevelsDialog();
   initMenus();
   initToolbar();
+  initGuideCard(firstVisit);
   await initFiles(START_SAMPLE, { samples: sampleChoices(), onResumed: resumeTabs });
   // タブの対象を選び、図を画面に合わせるのは、最初の解析結果が届いてから
   await settled();

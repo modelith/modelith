@@ -4,6 +4,7 @@
 import type { ModelNode, Problem } from "../core";
 import { t } from "../l10n";
 import { $, esc } from "./dom";
+import { guideStep } from "./guide";
 import { isNarrow, openTarget, openTab, renderSub, saveTabs, setTab } from "./panels";
 import { centerOn, highlight, render, scrollEditorTo } from "./render";
 import { renderInspector } from "./inspector";
@@ -53,6 +54,7 @@ export const gapMarkTitles = (): Map<string, string> => gapMarks(gapProblems(), 
 export function goToGap(index: number): void {
   const g = gapProblems()[index];
   if (!g) return;
+  guideStep("gap");
   const n = gapNodeAt(S.M.nodes, g.pos);
   if (!n || gapScreen(isNarrow(), $("#main").dataset["tab"]) === "text") {
     showGapInText(g);

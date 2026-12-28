@@ -76,6 +76,7 @@
       <details class="menu" id="helpMenu">
         <summary data-l10n="shell-menu-help"></summary>
         <div class="pop">
+          <button id="btnGuide" data-l10n="shell-help-guide"></button>
           <a id="bugReportLink" href="https://github.com/modelith/modelith/issues/new?template=bug.yml" target="_blank" rel="noopener" data-l10n="shell-help-bug-report"></a>
           <a href="https://github.com/modelith/modelith/issues/new?template=feedback.yml" target="_blank" rel="noopener" data-l10n="shell-help-feedback"></a>
           <a href="reports/requirements.html" target="_blank" rel="noopener" data-l10n="shell-help-test-results"></a>
@@ -123,6 +124,7 @@
         <div class="panehead"><button id="btnNewDiagram" data-l10n-title="shell-new-diagram-short-hint" data-l10n="shell-new-diagram-plus"></button></div>
         <div class="tree" id="diagramList" role="tree" data-l10n-aria-label="shell-saved-diagrams"></div>
       </div>
+      <section class="guide" id="guide" aria-labelledby="guideTitle" hidden></section>
     </aside>
     <div class="split" id="splitTree" role="separator" aria-orientation="vertical" data-l10n-aria-label="shell-resize-tree"></div>
     <section class="pane diagrampane" data-l10n-aria-label="shell-diagram">

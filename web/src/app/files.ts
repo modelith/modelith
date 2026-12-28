@@ -415,6 +415,15 @@ function openSample(sample: Sample): void {
 }
 
 /**
+ * 起動したときのサンプル（電気ケトル）を表示する（操作の案内。F-GUIDE-1）。手を付けていないサンプルを開いていればそれを使い、無ければ新しく開く。
+ */
+export function openStartSample(): void {
+  const key = sampleDraft(ws.list(), sampleDoc);
+  if (key) showDoc(key);
+  else openSample(sampleDoc);
+}
+
+/**
  * サンプルの一覧（分野ごとの名前と説明）を出し、選んだサンプルを開く（「サンプルを開く」。F-FILE-20）。
  * 始めは一覧の最初のサンプルを選んでおく。やめたら何もしない。
  */

@@ -418,3 +418,25 @@ main[data-nodoc] .toast{z-index:30}
 .explorer .sec .fold:hover,.explorer .sec .fold:focus-visible{background:var(--panel2)}
 .menu .pop .recent{display:contents}
 .menu .pop button[hidden]{display:none}
+/* ---- 初めて使う人への操作の案内（F-GUIDE-1） ---- */
+.guide{flex:none;margin:8px;padding:10px 12px;border:1px solid var(--sel);border-radius:8px;background:var(--panel);font-size:12px;line-height:1.6}
+.guide[hidden]{display:none}
+.guide .ghead{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.guide .ghead button{border:0;background:transparent;padding:0 5px;color:var(--ink2);font-size:14px;line-height:1.4}
+.guide p{margin:4px 0 8px;color:var(--ink2)}
+.guide ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.guide li{display:flex;gap:8px;color:var(--ink2)}
+.guide li.now{color:var(--ink);font-weight:500}
+.guide li small{display:block;font-size:11.5px;font-weight:400;color:var(--ink2)}
+.guide .gmark{flex:none;width:18px;height:18px;border:1px solid var(--rule);border-radius:50%;text-align:center;font-size:11px;line-height:16px}
+.guide li.now .gmark{background:var(--sel);border-color:var(--sel);color:var(--panel)}
+.guide li.done .gmark{color:var(--k-ver);border-color:var(--k-ver)}
+.guide .acts{display:flex;flex-wrap:wrap;gap:6px}
+.guide .acts button{padding:4px 10px;font-size:12px}
+@media (max-width:760px){
+  /* 狭い画面では図が隠れないよう、次に試す手順だけを出す */
+  .guide .gintro,.guide li:not(.now){display:none}
+  .guide ol{margin-top:4px}
+  /* 案内の分だけ図が低くなり、インスペクタを開くと置き場所が無くなるので、案内の間はミニマップを出さない */
+  .diagrampane:has(.guide:not([hidden])) .minimap{display:none}
+}

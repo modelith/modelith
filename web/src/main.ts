@@ -139,7 +139,7 @@ function relayoutView(): void {
   toast(t("shell-layout-done"));
 }
 
-/** 全体図（ミニマップ）の表示を切り替え、設定を保存する（図の右下の「全体図」と、表示のメニューの「全体図」）。 */
+/** ミニマップの表示を切り替え、設定を保存する（図の右下の「ミニマップ」と、表示のメニューの「ミニマップ」）。 */
 function toggleMinimap(): void {
   S.ui.mini = !S.ui.mini;
   saveUi();

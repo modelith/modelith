@@ -323,8 +323,8 @@ function miniGeom(): MiniGeom | null {
 }
 
 /**
- * 全体図（ミニマップ）を、インスペクタの上に持ち上げ、狭い画面で拡大縮小のボタンにかかるならボタンの左に寄せる（全体図の style を書き換える。F-VIEW-4・Q-2）。
- * インスペクタを描き直したときと、全体図を出したときに呼ぶ。
+ * ミニマップを、インスペクタの上に持ち上げ、狭い画面で拡大縮小のボタンにかかるならボタンの左に寄せる（ミニマップの style を書き換える。F-VIEW-4・Q-2）。
+ * インスペクタを描き直したときと、ミニマップを出したときに呼ぶ。
  */
 export function placeMinimap(): void {
   const mini = $("#mini"), insp = $("#insp"), wrap = $("#wrap"), zoom = $("#wrap .zoom");
@@ -340,7 +340,7 @@ export function placeMinimap(): void {
 }
 
 /**
- * ミニマップ（全体図）を描き直す。非表示に設定されていれば隠して S.mini を空にし、
+ * ミニマップを描き直す。非表示に設定されていれば隠して S.mini を空にし、
  * 描くものが無ければ中身と表示範囲の枠を消す。描いたら縮尺を S.mini に記録し、表示範囲の枠を更新する（F-VIEW-4）。
  */
 export function renderMinimap(): void {

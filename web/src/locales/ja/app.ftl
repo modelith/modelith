@@ -9,6 +9,7 @@ app-empty-sample = サンプルを見る
 
 # 図のタブ
 app-tab-no-target = （未選択）
+app-tab-with-target = { $label }：{ $target }
 app-tab-with-phase = { $label }：{ $phase }
 app-tab-saved-view = 作成した図「{ $name }」
 app-tab-close = タブを閉じる

@@ -179,10 +179,10 @@ const curTab = (): Tab | undefined => S.tabs.find((t) => t.id === S.tabId);
  * @example
  * tabLabel({ id: 1, view: "trace", ctx: null, phase: "" })                 // → "トレーサビリティ"
  * tabLabel({ id: 1, view: "trace", ctx: null, phase: "SystemRequirements" }) // → "トレーサビリティ：システム要求"
- * tabLabel({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })              // → "ibd Vehicle"
- * tabLabel({ id: 3, view: "seq", ctx: null, phase: "" })                   // → "sd （未選択）"
- * tabLabel({ id: 5, view: "afv", ctx: "Control", phase: "" })             // → "act Control"
- * tabLabel({ id: 6, view: "stm", ctx: "KettleStates", phase: "" })        // → "stm KettleStates"
+ * tabLabel({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })              // → "内部ブロック図：Vehicle"
+ * tabLabel({ id: 3, view: "seq", ctx: null, phase: "" })                   // → "シーケンス図：（未選択）"
+ * tabLabel({ id: 5, view: "afv", ctx: "Control", phase: "" })             // → "アクティビティ図：Control"
+ * tabLabel({ id: 6, view: "stm", ctx: "KettleStates", phase: "" })        // → "状態遷移図：KettleStates"
  * tabLabel({ id: 4, view: "all", ctx: null, phase: "", mv: "Overview" })    // → "Overview"
  */
 function tabLabel(tab: Tab): string {
@@ -191,10 +191,7 @@ function tabLabel(tab: Tab): string {
   if (!v) return tab.view;
   const nm = tab.ctx ? (S.M.nodes.find((n) => n.key === tab.ctx)?.name ?? tab.ctx) : "";
   const target = nm || t("app-tab-no-target");
-  if (tab.view === "ibd") return `ibd ${target}`;
-  if (tab.view === "seq") return `sd ${target}`;
-  if (tab.view === "afv") return `act ${target}`;
-  if (tab.view === "stm") return `stm ${target}`;
+  if (["ibd", "seq", "afv", "stm"].includes(tab.view)) return t("app-tab-with-target", { label: v.label, target });
   return tab.phase ? t("app-tab-with-phase", { label: v.label, phase: phaseLabel(tab.phase) }) : v.label;
 }
 
@@ -220,7 +217,7 @@ export function activeTabLabel(): string {
  * @returns ツールチップの文。知らないビューのタブなら、タブの名前だけ
  * @example
  * tabHint({ id: 1, view: "all", ctx: null, phase: "" })                  // → "すべて（SysML v2 では GeneralView で描く図）"
- * tabHint({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })             // → "ibd Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）"
+ * tabHint({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })             // → "内部ブロック図：Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）"
  * tabHint({ id: 3, view: "all", ctx: null, phase: "", mv: "Overview" })  // → "作成した図「Overview」\n一般ビュー（SysML v2 では GeneralView）"（view Overview : GeneralView のとき）
  */
 function tabHint(tab: Tab): string {

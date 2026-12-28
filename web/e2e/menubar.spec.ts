@@ -187,7 +187,7 @@ test("Q-9: 表示のメニューで、ツリーのパネルを隠し、もう一
   await expect(page.locator(".treepane")).toBeVisible();
 });
 
-test("Q-9・F-VIEW-4: 表示のメニューで、全体図を隠し、拡大・全体を表示ができる", async ({ page }) => {
+test("Q-9・F-VIEW-4: 表示のメニューで、ミニマップを隠し、拡大・全体を表示ができる", async ({ page }) => {
   // Arrange
   await openApp(page);
   const transform = () => page.locator("#vp").getAttribute("transform");

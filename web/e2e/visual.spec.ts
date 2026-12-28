@@ -374,7 +374,7 @@ const scenes: Scene[] = [
       await page.waitForTimeout(400);
       await page.locator(".tabadd summary").click();
       await page.locator('[data-open-mv="lampStates"]').click();
-      // 開いたときは文字が読める大きさで左上から見せるので、「全体」で図全体を撮る
+      // 開いたときは文字が読める大きさで左上から見せるので、「全体を表示」で図全体を撮る
       await page.locator("#zFit").click();
       await expect(page.locator('#canvas [data-key="s:#done"]')).toBeVisible();
       return [page.locator("#wrap")];

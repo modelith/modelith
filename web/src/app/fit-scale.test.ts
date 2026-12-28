@@ -1,4 +1,4 @@
-// 図を開いたとき・「全体」を押したときの拡大率（F-VIEW-4）。
+// 図を開いたとき・「全体を表示」を押したときの拡大率（F-VIEW-4）。
 import { describe, expect, it } from "vitest";
 import { fitScale, READABLE_FIT_MIN, READABLE_MIN } from "./fit-scale";
 
@@ -44,7 +44,7 @@ describe("fitScale（図全体を収める拡大率）", () => {
     expect([s, fits]).toEqual([1.1, 0.9]);
   });
 
-  it("「全体」を押したとき（readable でない）は、大きな図も全体を収める", () => {
+  it("「全体を表示」を押したとき（readable でない）は、大きな図も全体を収める", () => {
     // Act
     const s = fitScale(0.4, 0.25, false);
     // Assert

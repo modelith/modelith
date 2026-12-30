@@ -4,7 +4,7 @@ import { build, parse } from "../core/rust";
 import { emptyView } from "./layout";
 import { withNotes } from "./notes";
 import type { Box } from "./geometry";
-import { CV, DEFS, edgeHalo, edgeStroke, fileBadge, kindIcon, portLabelY, svgMarkup } from "./svg";
+import { CV, DEFS, edgeHalo, edgeLabelBox, edgeStroke, fileBadge, kindIcon, portLabelY, svgMarkup } from "./svg";
 
 describe("edgeStroke（8.2.3 の線の記法）", () => {
   it.each([
@@ -165,11 +165,11 @@ describe("ポートの名前の重なり（F-VIEW-3）", () => {
   const placed = (): Box[] => [{ x: 30, y: 89, w: 40, h: 11 }];
 
   it.each([
-    ["重ならなければ、いつもの高さ", { x: 100, w: 40 }, 127, 100],
-    ["重なるなら、代わりの高さ", { x: 0, w: 40 }, 127, 127],
-    ["縁が接するだけなら、いつもの高さ（境界）", { x: 70, w: 40 }, 127, 100],
-    ["1 だけ重なるなら、代わりの高さ（境界）", { x: 69, w: 40 }, 127, 127],
-    ["代わりが無ければ、いつもの高さのまま", { x: 0, w: 40 }, null, 100],
+    ["重ならなければ、いつもの高さ", { x: 100, w: 40 }, [127], 100],
+    ["重なるなら、代わりの高さ", { x: 0, w: 40 }, [127], 127],
+    ["縁が接するだけなら、いつもの高さ（境界）", { x: 70, w: 40 }, [127], 100],
+    ["1 だけ重なるなら、代わりの高さ（境界）", { x: 69, w: 40 }, [127], 127],
+    ["代わりが無ければ、いつもの高さのまま", { x: 0, w: 40 }, [], 100],
   ])("portLabelY：%s", (_title, span, other, expected) => {
     // Act
     const y = portLabelY(placed(), span, 100, other);
@@ -181,17 +181,49 @@ describe("ポートの名前の重なり（F-VIEW-3）", () => {
     // Arrange
     const taken = [...placed(), { x: 0, y: 116, w: 40, h: 11 }];
     // Act
-    const y = portLabelY(taken, { x: 0, w: 40 }, 100, 127);
+    const y = portLabelY(taken, { x: 0, w: 40 }, 100, [127]);
     // Assert
     expect(y).toBe(100);
+  });
+
+  it("portLabelY：1 つめの代わりが重なるなら、2 つめの代わりにする", () => {
+    // Arrange
+    const taken = [...placed(), { x: 0, y: 116, w: 40, h: 11 }];
+    // Act
+    const y = portLabelY(taken, { x: 0, w: 40 }, 100, [127, 89]);
+    // Assert
+    expect(y).toBe(89);
+  });
+
+  it("edgeLabelBox：揃えに合わせて、名前の左端を決める", () => {
+    // Act
+    const start = edgeLabelBox({ x: 50, y: 13, a: "start" }, "Heat");
+    const middle = edgeLabelBox({ x: 50, y: 13, a: "middle" }, "Heat");
+    // Assert
+    expect(start).toEqual({ x: 50, y: 3, w: start.w, h: 12 });
+    expect(start.w).toBeGreaterThan(0);
+    expect(middle.x).toBe(50 - start.w / 2);
+  });
+
+  it("ポートの名前は、間の線の名前とも、向かいのポートの名前とも重ならない", () => {
+    // Arrange（間が 76 で、powerOut と powerIn は横に並べて書けず、線の名前 PowerInterface が線の下にある）
+    const M = build(parse("package P { port def Pt; interface def PowerInterface { end a : Pt; end b : Pt; } part def A { out port powerOut : Pt; } part def B { in port powerIn : ~Pt; } part def S { part x : A; part y : B; interface : PowerInterface connect x.powerOut to y.powerIn; } }"));
+    const nodes = M.nodes.filter((n) => n.key === "A" || n.key === "B"), edges = M.edges.filter((e) => e.from === "A" && e.to === "B");
+    const view = { ...emptyView(), pos: { A: [0, 0], B: [300, 0] } as Record<string, [number, number]> };
+    // Act
+    const { es, ns } = svgMarkup(CV, { nodes, edges }, view, { view: "structure" });
+    // Assert（名前の基線の高さが、どれも 11 以上離れる）
+    const y = (s: string, name: string): number => Number(new RegExp(`<text x="[^"]*" y="([^"]*)"[^>]*>${name}</text>`).exec(s)?.[1]);
+    const ys = [y(ns, "powerOut"), y(ns, "powerIn"), y(es, "PowerInterface")].sort((a, b) => a - b) as [number, number, number];
+    expect(Math.min(ys[1] - ys[0], ys[2] - ys[1])).toBeGreaterThanOrEqual(11);
   });
 
   it("portLabelY：決めた場所を覚え、次の名前はそこを避ける", () => {
     // Arrange
     const taken: Box[] = [];
     // Act
-    const first = portLabelY(taken, { x: 0, w: 40 }, 100, 127);
-    const second = portLabelY(taken, { x: 20, w: 40 }, 100, 127);
+    const first = portLabelY(taken, { x: 0, w: 40 }, 100, [127]);
+    const second = portLabelY(taken, { x: 20, w: 40 }, 100, [127]);
     // Assert
     expect([first, second]).toEqual([100, 127]);
   });

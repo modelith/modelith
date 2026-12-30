@@ -3119,3 +3119,58 @@ fn missing_quoted_verify_and_frame_targets_are_shown_without_quotes() {
         ]
     );
 }
+
+#[test]
+fn nested_requirements_become_nodes_with_their_relations() {
+    // Arrange（#463。同値分割：1 段・2 段の入れ子・要求定義の中・型の定義がある使用・部品の中・名前を借りた宣言）
+    let text = "package P { requirement def T; requirement a { requirement b { requirement c; } requirement t : T; } \
+                requirement def D { requirement d; requirement :>> d; } part def H { requirement h; } part lamp; \
+                verification v { objective { verify P::a::b; } } satisfy a::b::c by lamp; }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    let keys: Vec<&str> = m.nodes.iter().map(|n| n.key.as_str()).collect();
+    assert_eq!(keys, ["T", "a", "D", "H", "lamp", "v", "b", "c", "d"]);
+    assert_eq!(
+        edge_list(&m),
+        [
+            "comp|a|T",
+            "comp|a|b",
+            "comp|b|c",
+            "comp|D|d",
+            "verify|v|b",
+            "satisfy|lamp|c"
+        ]
+    );
+    let b = m
+        .edges
+        .iter()
+        .find(|e| e.to == "b")
+        .expect("a から b への線");
+    assert_eq!(
+        &text[b.src.start..b.src.end],
+        "requirement b { requirement c; }"
+    );
+}
+
+#[test]
+fn nested_requirement_inside_a_typed_one_hangs_from_the_nearest_drawn_owner() {
+    // Arrange（境界値：持ち主 t は型の定義で描くので、その外の a につなぐ）
+    let text =
+        "package P { requirement def T; requirement a { requirement t : T { requirement x; } } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    assert!(edge_list(&m).contains(&"comp|a|x".to_owned()));
+}
+
+#[test]
+fn nested_requirements_do_not_change_the_keys_of_other_nodes() {
+    // Arrange（境界値：入れ子の要求と同じ名前の要素が後にある。同じ持ち主の名前も重なる）
+    let text = "package P { requirement a { requirement x; } requirement x; } package Q { requirement a { requirement x; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    let keys: Vec<&str> = m.nodes.iter().map(|n| n.key.as_str()).collect();
+    assert_eq!(keys, ["a", "x", "a@Q", "x@a", "x@a#2"]);
+}

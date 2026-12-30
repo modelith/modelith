@@ -64,7 +64,7 @@ export interface ViewContent {
 }
 
 export const VIEWS: ViewDef[] = [
-  { id: "trace", label: t("render-view-trace"), diagramName: t("render-view-trace-diagram"), std: "GeneralView", kinds: ["concern def", "requirement def", "requirement", "verification def", "analysis def"], pull: ["satisfy"], edges: ["satisfy", "verify", "frame", "comp", "defined", "derive"] },
+  { id: "trace", label: t("render-view-trace"), diagramName: t("render-view-trace-diagram"), std: "GeneralView", kinds: ["concern def", "requirement def", "requirement", "verification", "verification def", "analysis def"], pull: ["satisfy"], edges: ["satisfy", "verify", "frame", "comp", "defined", "derive"] },
   { id: "structure", label: t("render-view-structure"), diagramName: t("render-view-structure-diagram"), std: "GeneralView", kinds: ["part def", "part", "attribute def"], edges: ["comp", "defined", "specialize", "subset", "redefine", "reference"], depth: true },
   { id: "control", label: t("render-view-control"), diagramName: t("render-view-control-diagram"), std: "GeneralView", kinds: ["constraint def", "calc def"], pull: ["flow"], edges: ["flow", "comp"] },
   { id: "ibd", label: t("render-view-ibd"), diagramName: t("render-view-ibd-diagram"), std: "InterconnectionView" },

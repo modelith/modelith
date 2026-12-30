@@ -689,6 +689,46 @@ fn rename_and_delete_follow_relations_written_with_a_short_name() {
 }
 
 #[test]
+fn relations_to_a_nested_requirement_are_written_with_its_owner() {
+    // Arrange（#463。持ち主の外からは名前だけでは見えないので、修飾名で書く）
+    let text =
+        "package P {\n    requirement a {\n        requirement b;\n    }\n    part lamp;\n}\n";
+    // Act
+    let (after, _) = run(
+        text,
+        r#"{"op":"connect","rel":"satisfy","from":"lamp","to":"b"}"#,
+    );
+    // Assert
+    assert!(after.contains("satisfy P::a::b by lamp;"), "{after}");
+}
+
+#[test]
+fn deleting_the_line_to_a_nested_requirement_removes_it_with_its_relations() {
+    // Arrange（#463。線は入れ子の要求の宣言そのもの。残すと相手の無い関係になるので、一緒に消す）
+    let text = "package P {\n    requirement a {\n        requirement b;\n        requirement c;\n    }\n    part lamp;\n    satisfy a::b by lamp;\n    satisfy a::c by lamp;\n}\n";
+    // Act
+    let (after, _) = run(text, r##"{"op":"deleteEdge","id":"comp|a|b|#1"}"##);
+    // Assert
+    assert_eq!(
+        after,
+        "package P {\n    requirement a {\n        requirement c;\n    }\n    part lamp;\n    satisfy a::c by lamp;\n}\n"
+    );
+}
+
+#[test]
+fn renaming_a_nested_requirement_updates_qualified_references() {
+    // Arrange（#463）
+    let text = "package P { requirement a { requirement b; } part lamp; satisfy a::b by lamp; }";
+    // Act
+    let (after, _) = run(text, r#"{"op":"rename","key":"b","name":"bright"}"#);
+    // Assert
+    assert_eq!(
+        after,
+        "package P { requirement a { requirement bright; } part lamp; satisfy a::bright by lamp; }"
+    );
+}
+
+#[test]
 fn delete_removes_relations_and_exposes_that_point_to_the_element() {
     // Arrange（K を指す満たす関係と、作成した図の expose。宣言の中の特殊化（Car :> K）は宣言ごと消えるので残す。#239）
     let text = "package P {\n    part def K;\n    part def J;\n    part def Car :> K;\n    requirement def R;\n    satisfy R by K;\n    satisfy R by J;\n    view v {\n        expose P::K;\n        expose P::J;\n    }\n}\n";

@@ -937,8 +937,10 @@ export function chooseSide(b: Box, o: Box): Side {
   return dx > 0 ? "r" : "l";
 }
 
-/** 接続点の決まっていない線の端を、固定の接続点（ポートなど）から離す幅と、角から離す幅。 */
-const PIN_CLEAR = 16, CORNER_CLEAR = 8;
+/** 接続点の決まっていない線の端を、固定の接続点（ポートなど）から離す幅。 */
+const PIN_CLEAR = 16;
+/** 線の端を、辺の角から離す幅。 */
+export const CORNER_CLEAR = 8;
 
 /**
  * 辺の上で、固定の接続点から離れた、線の端を置ける位置を求める。望む位置が空いていればそのまま、
@@ -1132,9 +1134,9 @@ export interface Route {
   lab: { x: number; y: number; a: "middle" | "start" };
   from: RouteEnd;
   to: RouteEnd;
-  /** 線の始点・利用者が足した曲がり角・終点（つまみを置く。F-VIEW-16）。 */
+  /** 線の始点・利用者が調整した曲がり角・終点（自動の経路なら両端だけ。F-VIEW-16）。 */
   via: Pt[];
-  /** 線の折れ点（始点から終点まで。曲線なら両端だけ）。区間の中ほどのつまみを線の上に置くのに使う。 */
+  /** 線の折れ点（始点から終点まで。曲線なら両端だけ）。形を調整するつまみを置く。 */
   pts: Pt[];
 }
 
@@ -1148,6 +1150,39 @@ interface RouteRec {
   ts: Side;
   ft: number;
   tt: number;
+}
+
+/**
+ * 線の端を辺の中央（頂点）に集める要素か（アクションの流れの図・状態遷移の図の、開始・終了の丸とひし形）。
+ *
+ * @param n 図の要素
+ * @returns 辺の中央に集めるなら true
+ * @example
+ * gathersAtCenter(start)  // → true（開始の丸）
+ * gathersAtCenter(action) // → false（ふつうのアクション）
+ */
+export const gathersAtCenter = (n: ModelNode): boolean => (!!n.flow && ["start", "done", "diamond"].includes(flowShape(n.kind))) || isPseudoState(n);
+
+/**
+ * 折れ線が、両端の要素の中を通るか、縁から外へ出ずに縁に沿うか。中に部品を描く要素は、中へ入る線があるので調べない。
+ *
+ * @param pts 折れ線の点
+ * @param ends 始点・終点の要素の矩形と、端のある縁の外向きの向き
+ * @returns どちらかの要素の中を通るか、縁に沿うなら true
+ * @example
+ * // A が (0, 0, 100×50)
+ * crossesOwnEnds([[50, 0], [50, 80]], [{ b: A, N: [0, -1] }])  // → true（上の縁から、A の中を下へ抜ける）
+ * crossesOwnEnds([[50, 0], [90, 0]], [{ b: A, N: [0, -1] }])   // → true（上の縁に沿う）
+ * crossesOwnEnds([[50, 0], [50, -80]], [{ b: A, N: [0, -1] }]) // → false
+ */
+function crossesOwnEnds(pts: readonly Pt[], ends: readonly { b: NodeBox; N: Pt }[]): boolean {
+  const out = (i: number, p: Pt | undefined, q: Pt | undefined): boolean => {
+    const e = ends[i];
+    return !e || !!e.b.holds || !p || !q || (q[0] - p[0]) * e.N[0] + (q[1] - p[1]) * e.N[1] > 0;
+  };
+  if (!out(0, pts[0], pts[1]) || !out(1, pts[pts.length - 1], pts[pts.length - 2])) return true;
+  const inner = ends.filter(({ b }) => !b.holds).map(({ b }) => ({ x0: b.x + 1, y0: b.y + 1, x1: b.x + b.w - 1, y1: b.y + b.h - 1 }));
+  return pts.some((q, i) => i > 0 && inner.some((r) => segHits(pts[i - 1] as Pt, q, r)));
 }
 
 /**
@@ -1167,9 +1202,10 @@ interface RouteRec {
  */
 export function computeRoutes(box: Map<string, NodeBox>, edges: ModelEdge[], L: ViewLayout | undefined, style: "ortho" | "curve"): Map<string, Route> {
   const recs: RouteRec[] = [];
-  const groups = new Map<string, { rec: RouteRec; end: "f" | "t"; o: Pt }[]>();
+  type Slot = { rec: RouteRec; end: "f" | "t"; o: Pt; fixed: boolean };
+  const groups = new Map<string, Slot[]>();
   const pointBox = (q: BorderPoint): Box => ({ x: q.x, y: q.y, w: 0, h: 0 });
-  const addGroup = (k: string, it: { rec: RouteRec; end: "f" | "t"; o: Pt }): void => {
+  const addGroup = (k: string, it: Slot): void => {
     const g = groups.get(k);
     if (g) g.push(it);
     else groups.set(k, [it]);
@@ -1196,8 +1232,9 @@ export function computeRoutes(box: Map<string, NodeBox>, edges: ModelEdge[], L: 
       ft: fa ? fa[1] : 0.5, tt: ta ? ta[1] : 0.5,
     };
     const other = (q: BorderPoint | null, ob: Box): Pt => (q ? [q.x, q.y] : [ob.x + ob.w / 2, ob.y + ob.h / 2]);
-    if (!fp && !fa) addGroup(A.n.key + "|" + rec.fs, { rec, end: "f", o: first ?? other(qb, B) });
-    if (!tp && !ta) addGroup(B.n.key + "|" + rec.ts, { rec, end: "t", o: last ?? other(qa, A) });
+    // 付け替えた端も並びの場所を取る（1 本の線を動かしても、同じ辺のほかの線の端が動かないように。F-VIEW-16）
+    if (!fp) addGroup(A.n.key + "|" + rec.fs, { rec, end: "f", o: fa ? other(tp ? qb : null, B) : (first ?? other(qb, B)), fixed: !!fa });
+    if (!tp) addGroup(B.n.key + "|" + rec.ts, { rec, end: "t", o: ta ? other(fp ? qa : null, A) : (last ?? other(qa, A)), fixed: !!ta });
     recs.push(rec);
   }
   // 同じ辺から出る線は、相手の位置の順に等間隔に並べ、固定の接続点を避ける
@@ -1211,8 +1248,9 @@ export function computeRoutes(box: Map<string, NodeBox>, edges: ModelEdge[], L: 
     list.sort((u, v) => (horiz ? u.o[0] - v.o[0] : u.o[1] - v.o[1]));
     const fixed = b.pins.filter((p) => p.side === side).map((p) => p.t * len);
     // 開始・終了の丸とひし形は、線をその頂点（辺の中央）に集める
-    const point = (!!b.n.flow && ["start", "done", "diamond"].includes(flowShape(b.n.kind))) || isPseudoState(b.n);
+    const point = gathersAtCenter(b.n);
     list.forEach((it, i) => {
+      if (it.fixed) return;
       if (point) {
         if (it.end === "f") it.rec.ft = 0.5;
         else it.rec.tt = 0.5;
@@ -1243,9 +1281,12 @@ export function computeRoutes(box: Map<string, NodeBox>, edges: ModelEdge[], L: 
     let d: string;
     let lab: Route["lab"];
     let pts: Pt[] = [a.P, z.P];
-    if (bends.length) {
-      // 利用者が足した曲がり角を、直角に折れながら順に通る（線の形の指定はどちらでも同じ。F-VIEW-16）
-      pts = bendPoints(a, bends, z);
+    // 利用者が調整した曲がり角を、直角に折れながら順に通る（線の形の指定はどちらでも同じ。F-VIEW-16）。行って戻るだけの出っ張りは除く。
+    // 要素を動かして、線が自分の両端の要素を突き抜けるようになったら、その間は自動の経路にする
+    const shaped = bends.length ? simplifyPath(bendPoints(a, bends, z)) : [];
+    const bent = shaped.length > 1 && !crossesOwnEnds(shaped, [{ b: r.A, N: a.N }, { b: r.B, N: z.N }]);
+    if (bent) {
+      pts = shaped;
       d = roundedPath(pts);
       lab = longestLabel(pts);
     } else if (style === "curve") {
@@ -1263,7 +1304,7 @@ export function computeRoutes(box: Map<string, NodeBox>, edges: ModelEdge[], L: 
       d = roundedPath(pts);
       lab = longestLabel(pts);
     }
-    out.set(r.e.id, { d, lab, from: a, to: z, via: [a.P, ...bends, z.P], pts });
+    out.set(r.e.id, { d, lab, from: a, to: z, via: bent ? pts : [a.P, z.P], pts });
   }
   // 同じ経路を通る線のラベルが重ならないよう、後の線のラベルを下へずらす（F-VIEW-3）
   const labelled = recs.filter((r) => r.e.label && out.has(r.e.id));
@@ -1364,42 +1405,24 @@ export function bendPoints(a: { P: Pt; N: Pt }, bends: readonly Pt[], z: { P: Pt
   });
 }
 
+/** 中ほどのつまみを出す区間の長さの下限（これより短い区間では、曲がり角のつまみと重なる）。 */
+const MID_MIN = 24;
+
 /**
- * 線の区間ごとの中ほどの点（区間の中ほどのつまみを置く。F-VIEW-16）。区間は、始点・曲がり角・終点の隣どうしの間で、
- * 折れ点をたどった道のりの半分の位置にする。
+ * 線の区間ごとの中央の点（区間を動かすつまみを置く。F-VIEW-16）。短い区間には置かない。
  *
- * @param via 始点・曲がり角・終点
- * @param pts 線の折れ点（via の点をこの順に含む）
- * @returns 区間ごとの中ほどの点（via.length - 1 個）
+ * @param pts 線の折れ点（始点から終点まで）
+ * @returns つまみを置く区間の番号 k（pts[k] と pts[k + 1] の間）・中央の点 p・横の区間なら horiz が true
  * @example
- * segmentMids([[0, 0], [100, 50]], [[0, 0], [100, 0], [100, 50]]) // → [[75, 0]]（道のり 150 の半分）
- * segmentMids([[0, 0], [40, 0]], [[0, 0], [40, 0]])                // → [[20, 0]]
+ * segmentMids([[0, 0], [100, 0], [100, 50]]) // → [{ k: 0, p: [50, 0], horiz: true }, { k: 1, p: [100, 25], horiz: false }]
+ * segmentMids([[0, 0], [10, 0]])             // → []（24 より短い）
  */
-export function segmentMids(via: readonly Pt[], pts: readonly Pt[]): Pt[] {
-  const same = (p: Pt, q: Pt): boolean => p[0] === q[0] && p[1] === q[1];
-  const mids: Pt[] = [];
-  let from = 0;
-  for (let k = 0; k + 1 < via.length; k++) {
-    const end = via[k + 1] as Pt;
-    let to = pts.findIndex((p, i) => i > from && same(p, end));
-    if (to < 0) to = pts.length - 1;
-    const seg = pts.slice(from, to + 1);
-    const len = seg.reduce((l, p, i) => (i ? l + Math.hypot(p[0] - (seg[i - 1] as Pt)[0], p[1] - (seg[i - 1] as Pt)[1]) : 0), 0);
-    let left = len / 2;
-    let mid: Pt = (seg[0] ?? end) as Pt;
-    for (let i = 1; i < seg.length; i++) {
-      const p = seg[i - 1] as Pt, q = seg[i] as Pt;
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (l >= left && l > 0) {
-        mid = [p[0] + ((q[0] - p[0]) * left) / l, p[1] + ((q[1] - p[1]) * left) / l];
-        break;
-      }
-      left -= l;
-    }
-    mids.push(mid);
-    from = to;
-  }
-  return mids;
+export function segmentMids(pts: readonly Pt[]): { k: number; p: Pt; horiz: boolean }[] {
+  return pts.slice(1).flatMap((q, k) => {
+    const p = pts[k] as Pt;
+    if (Math.hypot(q[0] - p[0], q[1] - p[1]) < MID_MIN) return [];
+    return [{ k, p: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] as Pt, horiz: Math.abs(q[0] - p[0]) >= Math.abs(q[1] - p[1]) }];
+  });
 }
 
 /**

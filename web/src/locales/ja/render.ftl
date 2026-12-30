@@ -115,8 +115,8 @@ render-unnamed = （名前なし）
 render-more-rows = … ほか { $count } 行
 render-list-separator = ・
 render-edge-end-hint = 端を別の縁へ付け替える
-render-edge-bend-hint = 動かす・ダブルクリックで消す
-render-edge-mid-hint = 動かして曲がり角を足す
+render-edge-bend-hint = 動かす・ダブルクリックで曲がりを減らす
+render-edge-mid-hint = 動かすと、線のこの部分が平行に動く
 
 # 図に出すものが無いときの案内
 render-empty-ibd = 中に部品を持つ部品定義がまだありません。「ブロック定義図」で、部品定義から別の部品定義へ線を引き、「部品として持つ」を選ぶと作れます。

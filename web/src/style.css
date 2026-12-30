@@ -99,8 +99,8 @@ main[data-tree="off"] .treepane,main[data-tree="off"] #splitTree,main[data-text=
 .tab.mv span{font-style:italic}
 .tab .x{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1;color:var(--ink2);border-radius:4px}
 .tab .x:hover{background:var(--panel2);color:var(--ink)}
-/* タブが並びきらないときも、図を開く「＋」が隠れないよう右端に留める */
-.tabadd{position:sticky;right:0;z-index:30;flex:none;margin:0;padding:0 0 4px 4px;background:var(--panel2)}
+/* タブが並びきらないときも、図を開く「＋」が隠れないよう右端に留める。重なりは、開いた一覧が道具の並び（20）より上、ほかのメニュー（30）と「開いているファイルはありません」（25）より下 */
+.tabadd{position:sticky;right:0;z-index:21;flex:none;margin:0;padding:0 0 4px 4px;background:var(--panel2)}
 .tabadd>summary{padding:3px 9px;font-size:14px;line-height:1}
 /* ＋メニューの項目の下の行（SysML v2 の標準ビュー）。ツールチップの出ない、ホバーの無い狭い画面でだけ見せる */
 .tabadd .vname small{display:none}

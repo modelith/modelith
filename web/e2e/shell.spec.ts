@@ -299,3 +299,19 @@ test("F-VIEW-2: タブが並びきらない幅でも、図を開く「＋」は�
   await add.click();
   await expect(page.locator('.tabadd [data-open="structure"]')).toBeVisible();
 });
+
+test("F-VIEW-2: タブが 1 つだけのとき、開いたメニューに「＋」が重ならない", async ({ page }) => {
+  // Arrange（タブが 1 つだと、「＋」はメニューバーのすぐ下に来る）
+  await page.addInitScript(() => localStorage.setItem("modelith-tabs-v1", JSON.stringify({ tabs: [{ id: 1, view: "all", ctx: null, phase: "" }], active: 1 })));
+  await openApp(page);
+  const add = page.locator(".tabadd > summary");
+  await expect(add).toBeInViewport({ ratio: 1 });
+  // Act
+  await page.locator("#viewMenu summary").click();
+  // Assert（「＋」の中央に出ているのは、メニューの項目）
+  const onTop = await add.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("#viewMenu .pop") !== null;
+  });
+  expect(onTop).toBe(true);
+});

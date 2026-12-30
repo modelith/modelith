@@ -31,6 +31,21 @@ describe("ibdContentOf（内部ブロック図の中身）", () => {
     ]);
   });
 
+  it("部品の型・部品・型の中の部品・ポートを短い名前で指した接続も、名前のキーで線にする（#461）", () => {
+    // Arrange
+    const text = "package P { part def V { port <p1> p; } part def <X1> X { part <v1> v : V; } part def C { port <q1> q; part <a1> a : X1; part b : V; connect a1.v1.p1 to b.p; connect q1 to b.p1; } }";
+    const { M, c } = setup(text, "C");
+    // Act
+    const { nodes, edges, boundary } = ibdContentOf(M, c);
+    // Assert
+    expect(nodes.map((n) => n.key)).toEqual(["u:a", "u:a.v", "u:b"]);
+    expect(boundary.map((n) => n.key)).toEqual(["b:q"]);
+    expect(edges.map((e) => [e.id, e.fromPort, e.toPort])).toEqual([
+      ["flow|u:a.v|u:b|#1", "port:p", "port:p"],
+      ["flow|b:q|u:b|#1", undefined, "port:p"],
+    ]);
+  });
+
   it("名前付きのフローは、名前と型をラベルにし、本体を含む使用を指す（8.2.3.16 の flow-label）", () => {
     // Arrange
     const text = "package P { part def E { port o; port i; } item def Water; flow def FD; part def C { part a : E; part b : E; flow f : FD from a.o to b.i { } flow g of Water from a.o to b.i; } }";

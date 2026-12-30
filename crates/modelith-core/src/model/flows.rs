@@ -450,6 +450,15 @@ fn body_nodes(
             body_nodes(entries, c, Some(&key), nodes, keys, depth + 1);
         }
     }
+    // 短い名前でも指せる（#461）。同じ文字列の名前を持つ要素を先に選ぶよう、名前をすべて入れてから足す
+    for &c in &entries[body].children {
+        let short = &entries[c].short;
+        if let Some(key) = keys.by_entry.get(&c).filter(|_| !short.is_empty()) {
+            keys.by_name
+                .entry((body, short.clone()))
+                .or_insert_with(|| key.clone());
+        }
+    }
 }
 
 /// 使った本体ごとに、暗黙の開始（`start`）・終了（`done`）の要素を足す。アクション定義そのものの開始は先頭、終了は末尾に、

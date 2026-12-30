@@ -249,7 +249,7 @@ impl Builder<'_> {
             .children
             .iter()
             .copied()
-            .find(|c| self.entries[*c].name == name && keys.by_entry.contains_key(c))
+            .find(|c| self.entries[*c].goes_by(name) && keys.by_entry.contains_key(c))
     }
 
     /// 見つからない遷移の相手を問題にする（モデルの `problems` を書き換える）。

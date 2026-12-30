@@ -185,6 +185,30 @@ pub struct Entry {
     pub parallel: bool,
 }
 
+impl Entry {
+    /// 名前か短い名前が `nm` か。どちらでも同じように要素を指せる（KerML の Element の name・shortName、Identification。#461）。
+    ///
+    /// # 引数
+    ///
+    /// - `nm`：書いた名前（引用符を外したもの）
+    ///
+    /// # 戻り値
+    ///
+    /// 名前か短い名前と同じなら true。短い名前の無い宣言は、名前だけを比べる。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "requirement <'R-1'> brightness;" のとき
+    /// goes_by("brightness") → true
+    /// goes_by("R-1")        → true
+    /// goes_by("R-2")        → false
+    /// ```
+    pub fn goes_by(&self, nm: &str) -> bool {
+        self.name == nm || (!self.short.is_empty() && self.short == nm)
+    }
+}
+
 /// 状態の振る舞い 1 つ（`entry a;`・`do action a { … }`・`exit send S() to b;`、StateSubactionMembership、8.2.2.18）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StateAction {

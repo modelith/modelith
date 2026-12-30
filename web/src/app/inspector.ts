@@ -3,6 +3,7 @@
 import { type Entry, lineOf, type ModelEdge, type ModelNode, type PortDir } from "../core";
 import { t } from "../l10n";
 import { flowDetail, flowName } from "../render/action-flow";
+import { defNode } from "../render/ibd";
 import { eventName } from "../render/sequence";
 import { isPseudoState, stateActionLines, stateName } from "../render/state-machine";
 import { annotationsHtml, noteTitle } from "./annotations";
@@ -675,7 +676,7 @@ export function act(a: string): void {
       renderInspector();
       return;
     case "openType": {
-      const tn = n && S.M.nodes.find((x) => x.isDef && x.name === n.entry.type);
+      const tn = n && defNode(S.M, n.entry.type);
       if (tn) {
         openTab("structure");
         clearSel();

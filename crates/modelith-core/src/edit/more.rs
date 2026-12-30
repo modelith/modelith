@@ -4,6 +4,7 @@ use super::ops::{Found, append_package, keyword_problem, messages, tokens};
 use super::text::{Splice, indent_at, insert_into, insert_splice, remove_range};
 use super::{Change, Doc, Refusal};
 use crate::Message;
+use crate::model::Node;
 use crate::project::{Entry, Expose, RelKind, Scope, text::is_basic_name};
 use crate::syntax::{SyntaxKind, is_keyword};
 
@@ -459,11 +460,32 @@ impl Doc<'_> {
         if e.is_def {
             return i;
         }
-        self.m
-            .nodes
-            .iter()
-            .find(|n| n.is_def && n.name == e.ty)
-            .map_or(i, |n| n.entry)
+        self.def_node(&e.ty).map_or(i, |n| n.entry)
+    }
+
+    /// 名前か短い名前が `ty` の、図の要素の定義（型の定義を探すときに使う。#461）。
+    ///
+    /// # 引数
+    ///
+    /// - `ty`：型の名前（引用符を外したもの）
+    ///
+    /// # 戻り値
+    ///
+    /// 名前が同じ定義。無ければ短い名前が同じ定義。どちらも無ければ None。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "package P { part def <L> LampBody; }" のとき
+    /// def_node("LampBody") → Some(LampBody)
+    /// def_node("L")        → Some(LampBody)
+    /// def_node("Z")        → None
+    /// ```
+    pub(super) fn def_node(&self, ty: &str) -> Option<&Node> {
+        let defs = || self.m.nodes.iter().filter(|n| n.is_def);
+        defs()
+            .find(|n| n.name == ty)
+            .or_else(|| defs().find(|n| !n.short.is_empty() && n.short == ty))
     }
 
     /// 要素のポート（ポートを置く先の直下にある、その名前の宣言）。
@@ -490,7 +512,7 @@ impl Doc<'_> {
             .children
             .iter()
             .copied()
-            .find(|&c| self.e(c).name == port)
+            .find(|&c| self.e(c).goes_by(port))
             .ok_or_else(|| Message::new("edit.port-missing").arg("port", port))
     }
 }

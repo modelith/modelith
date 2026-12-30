@@ -661,6 +661,34 @@ fn ibd_ids_resolve_quoted_part_names_at_line_ends() {
 }
 
 #[test]
+fn ibd_ids_resolve_short_names_at_line_ends() {
+    // Arrange（#461。部品の型・部品・型の中の部品・ポートを短い名前で指す。線の ID は名前で決める）
+    let text = "package P { part def V { port <p1> p; } part def <X1> X { part <v1> v : V; } part def C { part <a1> a : X1; part b : V; connect a1.v1.p1 to b.p; } }";
+    // Act（その線を消せるなら、線として解決できている）
+    let (after, _) = run(
+        text,
+        r#"{"op":"deleteEdge","id":"flow|u:a.v|u:b|#1","ctx":"C"}"#,
+    );
+    // Assert
+    assert!(!after.contains("connect a1.v1.p1 to b.p;"), "{after}");
+}
+
+#[test]
+fn rename_and_delete_follow_relations_written_with_a_short_name() {
+    // Arrange（#461。短い名前で書いた関係：名前の変更では書き換えず、要素の削除では一緒に消す）
+    let text = "package P {\n    requirement <'R-1'> bright;\n    part lamp;\n    satisfy 'R-1' by lamp;\n    satisfy bright by lamp;\n}\n";
+    // Act
+    let (renamed, _) = run(text, r#"{"op":"rename","key":"bright","name":"shine"}"#);
+    let (deleted, _) = run(text, r#"{"op":"delete","keys":["bright"]}"#);
+    // Assert
+    assert_eq!(
+        renamed,
+        "package P {\n    requirement <'R-1'> shine;\n    part lamp;\n    satisfy 'R-1' by lamp;\n    satisfy shine by lamp;\n}\n"
+    );
+    assert_eq!(deleted, "package P {\n    part lamp;\n}\n");
+}
+
+#[test]
 fn delete_removes_relations_and_exposes_that_point_to_the_element() {
     // Arrange（K を指す満たす関係と、作成した図の expose。宣言の中の特殊化（Car :> K）は宣言ごと消えるので残す。#239）
     let text = "package P {\n    part def K;\n    part def J;\n    part def Car :> K;\n    requirement def R;\n    satisfy R by K;\n    satisfy R by J;\n    view v {\n        expose P::K;\n        expose P::J;\n    }\n}\n";

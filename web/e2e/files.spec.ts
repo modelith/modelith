@@ -540,6 +540,7 @@ test.describe("狭い画面", () => {
     await page.locator("#tabTree").click();
     await page.locator('[data-cmd="openFolder"]').click();
     await page.locator('#explorer [data-file][title="a.sysml"]').click();
+    await expect(page.locator("#docName")).toHaveText("a.sysml"); // 開き終わる前に次の操作（読み込み直しなど）へ進まない
     await needPermission(page);
     // Act
     await page.reload();

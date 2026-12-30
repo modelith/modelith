@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Entry, ModelEdge, ModelLane, ModelNode } from "../core";
 import { build, parse } from "../core/rust";
 import { contentOf, viewDef, type ViewTarget } from "./view-content";
-import { assertWord, autoPlace, BOUNDARY, boundaryBoxes, boxesOf, chooseFreeSide, clearSpot, pinsOf, LANE_HEAD, LANE_PAD, laneRects, placeInLanes, compartment, DOT, downward, endLabelPos, enumLines, featureText, freeSpot, keywordOf, nodeH, noteLines, NEST_PAD, NEST_TOP, packageRects, spreadLabels, computeRoutes, placeJunctions, placeNested, placeNotes, placeView, PKG_PAD, PKG_TAB, stackedHeight, stackedWidth, W, type Box, type NodeBox, type RouteEnd } from "./geometry";
+import { assertWord, autoPlace, BOUNDARY, boundaryBoxes, boxesOf, chooseFreeSide, clearSpot, pinsOf, LANE_HEAD, LANE_PAD, laneRects, placeInLanes, compartment, DOT, downward, endLabelPos, enumLines, featureText, freeSpot, keywordOf, nodeH, noteLines, NEST_PAD, NEST_TOP, packageRects, spreadLabels, computeRoutes, placeJunctions, placeNested, placeNotes, placeView, PKG_PAD, PKG_TAB, rankLayers, firstUppers, foldRow, requirementDepths, stackedHeight, stackedWidth, W, type Box, type NodeBox, type RouteEnd } from "./geometry";
 
 const boxes: Record<string, Box> = {
   A: { x: 0, y: 0, w: 100, h: 50 },
@@ -159,6 +159,110 @@ describe("downward・autoPlace（ブロック定義図で、一般な側を上�
     autoPlace([node("B"), node("A")], [edge("specialize", "B", "A")], pos, { id: "structure", label: "ブロック定義図", diagramName: "ブロック定義図", std: "GeneralView", depth: true }, null);
     // Assert
     expect((pos["A"]?.[1] ?? NaN) < (pos["B"]?.[1] ?? NaN)).toBe(true);
+  });
+});
+
+describe("requirementDepths・rankLayers・placeView（要求の階層ごとに段を分ける。#464）", () => {
+  /** テキストから、トレーサビリティ図を自動で並べた座標を作る。 */
+  const place = (text: string): { pos: Record<string, [number, number]>; y: (k: string) => number } => {
+    const M = build(parse(text));
+    const pos: Record<string, [number, number]> = {};
+    placeView(contentOf(M, { view: "trace", modelView: null, ibdCtx: null, seqCtx: null, flowCtx: null, stateCtx: null, phase: "" }, {}), viewDef("trace"), pos, M.phases?.[0] ?? null);
+    return { pos, y: (k) => pos[k]?.[1] ?? NaN };
+  };
+  const derive = (lower: string, upper: string): string => `requirement ${lower}; #derivation dependency from ${lower} to ${upper};`;
+
+  it("上位から下位へ、導出の階層ごとに段を下げ、同じ親の要求を隣どうしに置く", () => {
+    // Arrange（1 → 3 → 12。下位は、親の順と違う順に書く）
+    const leaves = [1, 2, 3, 4].flatMap((i) => ["c", "a", "b"].map((p) => derive(`${p}${i}`, p)));
+    const text = `package P { requirement top; ${["a", "b", "c"].map((k) => derive(k, "top")).join(" ")} ${leaves.join(" ")} }`;
+    // Act
+    const { pos, y } = place(text);
+    // Assert
+    expect(y("top")).toBeLessThan(y("a"));
+    expect([y("b"), y("c")]).toEqual([y("a"), y("a")]);
+    const lowest = Object.keys(pos).filter((k) => /\d/.test(k)).sort((p, q) => y(p) - y(q) || (pos[p]?.[0] ?? 0) - (pos[q]?.[0] ?? 0));
+    expect(Math.min(...lowest.map(y))).toBeGreaterThan(y("a"));
+    // 1 段は 7 個まで。同じ親の 4 個は、2 列 2 段にまとまる
+    expect(lowest.map((k) => k[0]).join("")).toMatch(/^(aa|bb|cc){6}$/);
+    for (const p of ["a", "b", "c"]) expect(new Set(lowest.filter((k) => k.startsWith(p)).map((k) => pos[k]?.[0])).size).toBe(2);
+  });
+
+  it("要求の使用を検証する検証の使用も、トレーサビリティ図に出す（#463）", () => {
+    // Act
+    const { y } = place("package P { requirement a { requirement b; } verification v { objective { verify a::b; } } }");
+    // Assert
+    expect(y("v")).toBeGreaterThan(y("b"));
+  });
+
+  it("foldRow は、1 段に収まらないときだけ、組ごとの列の中で折り返す（境界値）", () => {
+    // Arrange
+    const M = build(parse(`package P { ${["a1", "a2", "a3", "b1", "b2"].map((k) => `requirement ${k};`).join(" ")} }`));
+    const rows = (max: number, group: boolean): string[] =>
+      foldRow(M.nodes, max, (n) => (group ? n.key[0] : undefined)).map((r) => r.map((n) => n?.key ?? "-").join(" "));
+    // Act & Assert
+    expect(rows(5, true)).toEqual(["a1 a2 a3 b1 b2"]);
+    expect(rows(4, true)).toEqual(["a1 a2 b1", "a3 - b2"]);
+    expect(rows(2, true)).toEqual(["a1 b1", "a2 b2", "a3 -"]);
+    expect(rows(1, true)).toEqual(["a1", "a2", "a3", "b1", "b2"]);
+    expect(rows(4, false)).toEqual(["a1 a2 a3 b1", "b2"]);
+  });
+
+  it("firstUppers は、導出元か入れ子の持ち主のうち、最初の上位を選ぶ", () => {
+    // Arrange
+    const M = build(parse(`package P { requirement p { requirement n; } requirement q; ${derive("a", "q")} #derivation dependency from a to p; }`));
+    // Act
+    const upper = firstUppers(M.nodes, M.edges);
+    // Assert
+    expect(Object.fromEntries(upper)).toEqual({ n: "p", a: "q" });
+  });
+
+  it("入れ子の要求は、持ち主の下の段に置く（#463）", () => {
+    // Act
+    const { y } = place("package P { requirement a { requirement b { requirement c; } } requirement x; }");
+    // Assert
+    expect(y("x")).toBe(y("a"));
+    expect(y("a")).toBeLessThan(y("b"));
+    expect(y("b")).toBeLessThan(y("c"));
+  });
+
+  it("複数の上位があれば、一番長い道のりで段を決める。階層の無い要求は入れない（境界値）", () => {
+    // Arrange
+    const M = build(parse(`package P { requirement top; ${derive("a", "top")} ${derive("b", "a")} #derivation dependency from b to top; requirement x; }`));
+    // Act
+    const depths = requirementDepths(M.nodes, M.edges);
+    // Assert
+    expect(Object.fromEntries(depths)).toEqual({ top: 0, a: 1, b: 2 });
+  });
+
+  it("導出が輪になっていても止まる（異常系）", () => {
+    // Arrange
+    const M = build(parse(`package P { requirement a; ${derive("b", "a")} #derivation dependency from a to b; }`));
+    // Act
+    const depths = requirementDepths(M.nodes, M.edges);
+    // Assert
+    expect([...depths.keys()].sort()).toEqual(["a", "b"]);
+  });
+
+  it("階層が無ければ、これまでどおり種類の順位で並べる（正常系）", () => {
+    // Arrange
+    const M = build(parse("package P { requirement def R; requirement r : R; part p; concern def C; }"));
+    // Act
+    const layers = rankLayers(M.nodes, M.edges, null);
+    // Assert
+    expect(Object.fromEntries(layers)).toEqual({ R: 2, r: 1, p: 3, C: 0 });
+  });
+
+  it("工程のあるモデルでは、導出元の無い下位の要求定義も、下位の段に並べる", () => {
+    // Arrange
+    const text = `package P { enum def K { enum need; enum sys; } metadata def Phase { attribute stage : K; }
+      requirement def N { @Phase { stage = need; } } requirement def S { @Phase { stage = sys; } } requirement def T { @Phase { stage = sys; } }
+      #derivation dependency from S to N; }`;
+    // Act
+    const { y } = place(text);
+    // Assert
+    expect(y("N")).toBeLessThan(y("S"));
+    expect(y("T")).toBe(y("S"));
   });
 });
 

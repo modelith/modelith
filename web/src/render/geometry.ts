@@ -1459,16 +1459,148 @@ export function downward(e: ModelEdge): [string, string] {
 
 /** 自動配置で上から並べる順位。 */
 const RANK: Record<string, number> = {
-  "concern def": 0, requirement: 1, "requirement def": 2, part: 3, "part def": 3, "verification def": 3, "attribute def": 5,
+  "concern def": 0, requirement: 1, "requirement def": 2, part: 3, "part def": 3, verification: 3, "verification def": 3, "attribute def": 5,
   "analysis def": 5, "constraint def": 5, "calc def": 5, "state def": 5, "action def": 5, "occurrence def": 5, "port def": 6,
   "interface def": 6, "item def": 7,
 };
 
+/** 段の決め方で要求とみなす種類。 */
+const REQUIREMENT_KINDS = ["requirement", "requirement def"];
+
+/**
+ * 要求の階層を作る線（導出 `derive` と、入れ子の `comp`）を、上位と下位の組にする。
+ *
+ * @param list 並べるノード（要求のほかを含んでよい）
+ * @param edges 図の線
+ * @returns [上位の要求のキー, 下位の要求のキー] の並び（線の順。両端が要求で、自分自身への線でないものだけ）
+ * @example
+ * // a から top への derive と、a から b への comp がある
+ * requirementLinks([top, a, b], edges) // → [["top", "a"], ["a", "b"]]
+ */
+function requirementLinks(list: readonly ModelNode[], edges: readonly ModelEdge[]): [string, string][] {
+  const reqs = new Set(list.filter((n) => REQUIREMENT_KINDS.includes(n.kind)).map((n) => n.key));
+  return edges
+    .filter((e) => (e.kind === "derive" || e.kind === "comp") && e.from !== e.to && reqs.has(e.from) && reqs.has(e.to))
+    .map((e) => (e.kind === "derive" ? [e.to, e.from] : [e.from, e.to]));
+}
+
+/**
+ * 要求の階層の深さを決める（#464）。導出（`derive`。下位から上位へ向く線）と、入れ子（`comp`。持ち主から中の要求へ向く線）で、
+ * 一番上の要求からの最も長い道のりを数える。輪になっている線は、たどり直さずに止める。
+ *
+ * @param list 並べるノード（要求のほかを含んでよい）
+ * @param edges 図の線
+ * @returns 上位か下位の要求がある要求のキーから、深さ（一番上が 0）への対応。階層の無い要求は入れない
+ * @example
+ * // a から top へ、a1 から a への derive があり、x には線が無い
+ * requirementDepths([top, a, a1, x], edges) // → Map { "top" → 0, "a" → 1, "a1" → 2 }
+ */
+export function requirementDepths(list: readonly ModelNode[], edges: readonly ModelEdge[]): Map<string, number> {
+  const uppers = new Map<string, string[]>();
+  for (const [upper, lower] of requirementLinks(list, edges)) {
+    uppers.set(lower, [...(uppers.get(lower) ?? []), upper]);
+    if (!uppers.has(upper)) uppers.set(upper, []);
+  }
+  const depths = new Map<string, number>();
+  const visiting = new Set<string>();
+  const depthOf = (key: string): number => {
+    const known = depths.get(key);
+    if (known !== undefined) return known;
+    visiting.add(key);
+    const above = (uppers.get(key) ?? []).filter((k) => !visiting.has(k)).map(depthOf);
+    visiting.delete(key);
+    const depth = above.length ? Math.max(...above) + 1 : 0;
+    depths.set(key, depth);
+    return depth;
+  };
+  for (const key of uppers.keys()) depthOf(key);
+  return depths;
+}
+
+/**
+ * 要求ごとに、最初に書いた上位の要求（導出元か、入れ子の持ち主）を求める。段を折り返すとき、同じ上位の要求を分けないために使う。
+ *
+ * @param list 並べるノード
+ * @param edges 図の線
+ * @returns 下位の要求のキーから、上位の要求のキーへの対応
+ * @example
+ * // a1 から a へ derive がある
+ * firstUppers([a, a1], edges) // → Map { "a1" → "a" }
+ */
+export function firstUppers(list: readonly ModelNode[], edges: readonly ModelEdge[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [upper, lower] of requirementLinks(list, edges)) if (!out.has(lower)) out.set(lower, upper);
+  return out;
+}
+
+/**
+ * 1 段に並ばない要素を折り返す。同じ組（同じ上位の要求）が 2 つ以上あれば、組ごとに列を分け、その列の中で折り返す（#464）。
+ * こうすると、組の要素が上位の要求の下にまとまり、折り返した段からの線がほかの組の要素に回り込みにくい。
+ *
+ * @param row 段の要素（並べる順。同じ組は隣どうし）
+ * @param max 1 段に並べる数（1 以上）
+ * @param groupOf 要素の組。組の無い要素は undefined（続いていれば 1 つの組とみなす）
+ * @returns 折り返した段。要素を置かない列は null（それぞれ max 個まで）
+ * @example
+ * foldRow([a1, a2, a3, b1, b2], 4, (n) => n.key[0]) // → [[a1, a2, b1], [a3, null, b2]]
+ * foldRow([p, q, r, s], 3, () => undefined)         // → [[p, q, r], [s]]
+ */
+export function foldRow(row: readonly ModelNode[], max: number, groupOf: (n: ModelNode) => string | undefined): (ModelNode | null)[][] {
+  const slice = (xs: readonly ModelNode[], size: number): ModelNode[][] => Array.from({ length: Math.ceil(xs.length / size) }, (_, i) => xs.slice(i * size, (i + 1) * size));
+  if (row.length <= max) return [[...row]];
+  const groups: ModelNode[][] = [];
+  for (const n of row) {
+    const last = groups.at(-1);
+    if (last?.[0] && groupOf(last[0]) === groupOf(n)) last.push(n);
+    else groups.push([n]);
+  }
+  if (groups.length === 1) return slice(row, max);
+  const out: (ModelNode | null)[][] = [];
+  for (let from = 0; from < groups.length; from += max) {
+    const band = groups.slice(from, from + max);
+    // すべての組の列が max に収まる、最も少ない段の数を選ぶ（組の数は max までなので、必ず見つかる）
+    let rows = 1;
+    const widthOf = (g: ModelNode[]): number => Math.ceil(g.length / rows);
+    while (band.reduce((sum, g) => sum + widthOf(g), 0) > max) rows++;
+    for (let r = 0; r < rows; r++) {
+      out.push(band.flatMap((g) => Array.from({ length: widthOf(g) }, (_, c) => g[r * widthOf(g) + c] ?? null)));
+    }
+  }
+  return out;
+}
+
+/**
+ * 種類の順位（RANK）で段を決める。要求は、階層の深さ（`requirementDepths`）ごとに段を分け、上位を上に置く（#464）。
+ * 階層のある要求は種類を問わず同じ並びにし、階層の無い要求は、最初の工程の要求定義なら一番上の段、
+ * 工程のあるほかの要求定義なら 2 番目の段（上位を持つはずの要求）、それ以外は種類の順位の段に置く。
+ *
+ * @param list 並べるノード
+ * @param edges 図の線
+ * @param firstPhase 最初の工程の名前。無ければ null
+ * @returns ノードのキーから段（小さいほど上）への対応
+ * @example
+ * // requirement の a から top へ derive があり、part の p がある
+ * rankLayers([top, a, p], edges, null) // → Map { "top" → 1, "a" → 1.5, "p" → 3 }
+ */
+export function rankLayers(list: readonly ModelNode[], edges: readonly ModelEdge[], firstPhase: string | null): Map<string, number> {
+  const depths = requirementDepths(list, edges);
+  // 要求の段は、要求の順位（1）から部品の順位（3）の手前までに収める
+  const step = (depth: number): number => 1 + (2 * depth) / (depth + 3);
+  const layerOf = (n: ModelNode): number => {
+    const depth = depths.get(n.key);
+    if (n.kind === "requirement def" && firstPhase && n.phase === firstPhase && !depth) return 0.5;
+    if (depth !== undefined) return step(depth);
+    if (n.kind === "requirement def" && firstPhase && n.phase && depths.size) return step(1);
+    return RANK[n.kind] ?? 8;
+  };
+  return new Map(list.map((n) => [n.key, layerOf(n)]));
+}
+
 /**
  * 配置済みの要素の下に、未配置の要素を段ごとに並べ、座標を pos に書き込む（pos を変更する）。
  * 段は、ビューが段の決め方（`layer`）を持てばそれで、深さで並べるなら線の向きの深さ（特殊化などは一般な側を上に。`downward`）、
- * そうでなければ種類の順位（RANK）で決める。
- * 段の中は前の段とのつながりの重心で並べ替えて線の交差を減らし、1 段は 7 個までで折り返す。
+ * そうでなければ種類の順位と要求の階層（`rankLayers`）で決める。
+ * 段の中は前の段とのつながりの重心で並べ替えて線の交差を減らし、1 段は 7 個までで折り返す（`foldRow`）。
  *
  * @param list 並べる（未配置の）ノード
  * @param edges 図の線（段と並び順の計算に使う）
@@ -1504,7 +1636,7 @@ export function autoPlace(
     }
     for (const n of list) if (!layer.has(n.key)) layer.set(n.key, 0);
   } else {
-    for (const n of list) layer.set(n.key, n.kind === "requirement def" && firstPhase && n.phase === firstPhase ? 0.5 : (RANK[n.kind] ?? 8));
+    layer = rankLayers(list, edges, firstPhase);
   }
   const rows = [...new Set(layer.values())].sort((a, b) => a - b);
   const byRow = rows.map((r) => list.filter((n) => layer.get(n.key) === r));
@@ -1538,16 +1670,18 @@ export function autoPlace(
   }
   let y = oy;
   const GX = 70, maxPer = 7;
-  const widest = Math.min(maxPer, Math.max(...byRow.map((r) => r.length)));
-  for (const row of byRow) {
-    for (let i = 0; i < row.length; i += maxPer) {
-      const chunk = row.slice(i, i + maxPer);
+  const upper = v.layer || v.depth ? new Map<string, string>() : firstUppers(list, edges);
+  const chunks = byRow.map((row) => foldRow(row, maxPer, (n) => upper.get(n.key)));
+  const widest = Math.max(...chunks.flat().map((c) => c.length));
+  for (const row of chunks) {
+    for (const chunk of row) {
       const off = ((widest - chunk.length) * (W + GX)) / 2;
       chunk.forEach((n, k) => {
+        if (!n) return;
         // 幅の狭い要素（アクションの流れの図の記号）は、列の中央に置く
         pos[n.key] = [Math.round((off + k * (W + GX) + (W - widthOf(n)) / 2) / 10) * 10, y];
       });
-      y += Math.max(...chunk.map(heightOf)) + 110;
+      y += Math.max(...chunk.map((n) => (n ? heightOf(n) : 0))) + 110;
     }
   }
 }

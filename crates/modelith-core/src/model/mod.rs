@@ -1353,7 +1353,8 @@ impl<'a> Builder<'a> {
                     if er.is_none() {
                         self.problem(
                             r.start,
-                            Message::new("model.verify-end-missing").arg("name", req),
+                            Message::new("model.verify-end-missing")
+                                .arg("name", shown_path(req)),
                             None,
                         );
                         continue;
@@ -1381,7 +1382,8 @@ impl<'a> Builder<'a> {
                             let shown = if path.is_empty() { ty } else { path };
                             self.problem(
                                 r.start,
-                                Message::new("model.frame-concern-missing").arg("name", shown),
+                                Message::new("model.frame-concern-missing")
+                                    .arg("name", shown_path(shown)),
                                 None,
                             );
                         }

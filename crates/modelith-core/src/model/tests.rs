@@ -3010,3 +3010,35 @@ fn every_standard_view_has_a_label_code() {
         ]
     );
 }
+
+#[test]
+fn verify_and_frame_resolve_quoted_names_with_dots_and_qualifiers() {
+    // Arrange（#462。同値分割：「.」を含む引用名・段がどちらも引用名の修飾名・宣言する形・関心事を指す frame）
+    let text = "package P { requirement 'R-1.1'; requirement def 'R 2' { requirement 'R 2a'; } concern def 'C.d'; concern 'C-1.1' : 'C.d'; \
+                verification t1 { objective { verify 'R-1.1'; } } verification t2 { objective { verify 'R 2'::'R 2a'; } } \
+                verification t3 { objective { verify requirement 'R-1.1'; } } requirement def R { frame 'C-1.1'; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    assert_eq!(m.problems, []);
+    let edges = edge_list(&m);
+    for want in ["verify|t1|R-1.1", "verify|t3|R-1.1", "frame|R|C.d"] {
+        assert!(edges.contains(&want.to_owned()), "{want}: {edges:?}");
+    }
+}
+
+#[test]
+fn missing_quoted_verify_and_frame_targets_are_shown_without_quotes() {
+    // Arrange（異常系：無い相手。段ごとに引用符を外して示す）
+    let text = "package P { verification t { objective { verify 'R 2'::'R 2a'; } } requirement def R { frame 'C-1.1'; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    assert_eq!(
+        errors(&m),
+        [
+            "model.verify-end-missing{name=R 2::R 2a}",
+            "model.frame-concern-missing{name=C-1.1}"
+        ]
+    );
+}

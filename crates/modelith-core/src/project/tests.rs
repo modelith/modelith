@@ -725,6 +725,35 @@ fn declaring_satisfy_and_verify_point_to_the_requirement_type() {
 }
 
 #[test]
+fn verify_target_keeps_its_quotes_so_segments_can_be_told_apart() {
+    // Arrange（#462。同値分割：引用名・「.」を含む引用名・段がどちらも引用名の修飾名・宣言する形）
+    let text = "verify 'R 1'; verify 'R-1.1'; verify 'R 2' :: 'R 2a'; verify requirement 'R-1.1';";
+    // Act
+    let r = run(text);
+    // Assert
+    let reqs: Vec<&str> = r
+        .rels
+        .iter()
+        .filter_map(|x| match &x.kind {
+            RelKind::Verify { req } => Some(req.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reqs, ["'R 1'", "'R-1.1'", "'R 2'::'R 2a'", "'R-1.1'"]);
+}
+
+#[test]
+fn borrowed_name_is_the_last_segment_of_a_quoted_reference() {
+    // Arrange（#462。同値分割：引用名の中の「.」・修飾名・特徴の連鎖）
+    let text = "part def H { perform 'a.b'; perform P::'c d'; perform x.'e.f'; perform x.'g::h'; }";
+    // Act
+    let r = run(text);
+    // Assert
+    let names: Vec<&str> = r.entries[1..].iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["a.b", "c d", "e.f", "g::h"]);
+}
+
+#[test]
 fn conjugated_port_definition_name_is_the_conjugate_of_its_owner() {
     // Arrange（同値分割：Pt::'~Pt'・修飾名の中・名前の合わない '~X'。ConjugatedPortDefinition、8.2.2.12）
     let text = "part def H { port y : Pt::'~Pt'; port z : Q::Pt::'~Pt'; port w : Pt::'~Other'; }";

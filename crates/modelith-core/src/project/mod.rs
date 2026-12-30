@@ -877,7 +877,7 @@ impl Ctx {
                 ) {
                 // `include U;`・`event e;`・`perform x.y;`・`exhibit s;` は、参照した特徴の名前を名前にする（OwnedReferenceSubsetting）
                 first_ref(n)
-                    .map(|r| last_segment(r.rsplit('.').next().unwrap_or(&r)).to_owned())
+                    .map(|r| referenced_name(&r).to_owned())
                     .unwrap_or_default()
             } else {
                 parts.name
@@ -2798,7 +2798,8 @@ fn reference_form(n: &SyntaxNode) -> Option<SyntaxNode> {
 ///
 /// # 戻り値
 ///
-/// 最初の `NAME`・`QUALIFIED_NAME`・`FEATURE_CHAIN` の子を、空白を除き（全体が引用名なら引用符も外し）文字列にしたもの。
+/// 最初の `NAME`・`QUALIFIED_NAME`・`FEATURE_CHAIN` の子を、空白を除いて文字列にしたもの。段の区切り（`::`・`.`）と名前の中の文字を
+/// 見分けられるよう、引用符は残す（#462）。
 /// 無ければ `None`。
 ///
 /// # 例
@@ -2806,12 +2807,40 @@ fn reference_form(n: &SyntaxNode) -> Option<SyntaxNode> {
 /// ```text
 /// first_ref("verify R;")               → Some("R")
 /// first_ref("verify requirement r;")   → Some("r")   // NAME
+/// first_ref("verify 'R-1.1';")         → Some("'R-1.1'")
+/// first_ref("verify 'A' :: 'B';")      → Some("'A'::'B'")
 /// first_ref("verify;")                 → None
 /// ```
 fn first_ref(n: &SyntaxNode) -> Option<String> {
     n.children()
         .find(|c| matches!(c.kind(), NAME | QUALIFIED_NAME | FEATURE_CHAIN))
-        .map(|c| unquote(&compact(&c)).to_owned())
+        .map(|c| compact(&c))
+}
+
+/// 参照（修飾名・特徴の連鎖）が指す要素の名前。引用名の中の `.`・`::` では分けない（#462）。
+///
+/// # 引数
+///
+/// - `reference`：参照（空白を除いたもの。引用符は残す）
+///
+/// # 戻り値
+///
+/// 最後の段（引用符を外したもの）。
+///
+/// # 例
+///
+/// ```text
+/// referenced_name("P::A")    → "A"
+/// referenced_name("a.b")     → "b"
+/// referenced_name("'C-1.1'") → "C-1.1"
+/// ```
+fn referenced_name(reference: &str) -> &str {
+    match ref_segs(reference).as_slice() {
+        // 1 段だけなら修飾名かもしれない。2 段目から先は、修飾の無い名前で、引用符も外れている
+        [only] => unquote(last_segment(only)),
+        [.., last] => last,
+        [] => reference,
+    }
 }
 
 /// 接続の端を持つ使用（接続・インタフェース・割り当て・結び付け）の、端の間の関係。
@@ -2969,16 +2998,10 @@ fn relation(n: &SyntaxNode, h: &str) -> Option<RelKind> {
             let r = reference_form(n)?;
             let reference = compact(&r);
             Some(RelKind::Frame {
-                name: unquote(last_segment(
-                    reference.rsplit('.').next().unwrap_or(&reference),
-                ))
-                .to_owned(),
+                name: referenced_name(&reference).to_owned(),
                 ty: reference.clone(),
-                path: if r.kind() == QUALIFIED_NAME {
-                    path_of(&r)
-                } else {
-                    reference
-                },
+                // 引用名の中の `.` を連鎖の区切りと読まないよう、書いたままの参照で探す（#462）
+                path: reference,
             })
         }
         FRAMED_CONCERN_USAGE => {
@@ -3008,7 +3031,7 @@ fn relation(n: &SyntaxNode, h: &str) -> Option<RelKind> {
 ///
 /// # 戻り値
 ///
-/// 要求の参照（空白を除いたもの）。型も相手も名前も無ければ空文字列（満たす・検証するのは、新しい要求の使用そのもの）。
+/// 要求の参照（空白を除いたもの。引用符は残す）。型も相手も名前も無ければ空文字列（満たす・検証するのは、新しい要求の使用そのもの）。
 ///
 /// # 例
 ///
@@ -3032,7 +3055,7 @@ fn declared_requirement(n: &SyntaxNode) -> String {
                 .find(|t| matches!(t.kind(), QUALIFIED_NAME | FEATURE_CHAIN))
         })
         .map(|t| compact(&t))
-        .or_else(|| child(n, NAME).map(|c| unquote(&compact(&c)).to_owned()))
+        .or_else(|| child(n, NAME).map(|c| compact(&c)))
         .unwrap_or_default()
 }
 

@@ -30,8 +30,8 @@ shell-text = テキスト
 shell-zoom-in = 拡大
 shell-zoom-out = 縮小
 shell-fit = 全体を表示
-shell-toggle-minimap-hint = 全体図（アウトライン）の表示を切り替える
-shell-minimap = 全体図
+shell-toggle-minimap-hint = ミニマップ（図の全体と、いま見ている範囲）の表示を切り替える
+shell-minimap = ミニマップ
 shell-edge-shape = 線の形
 shell-edge-ortho-hint = 図の線を、直角に折れる線で描く
 shell-edge-ortho = 直角
@@ -47,6 +47,9 @@ shell-layout = 整列
 shell-menu-plugins = プラグイン
 shell-plugin-list-dots = プラグインの一覧…
 shell-menu-help = ヘルプ
+shell-help-manual = 使い方（マニュアル）
+shell-help-guide = 操作の案内
+shell-help-ai = AI と使う…
 shell-help-bug-report = 不具合を報告（GitHub）
 shell-help-feedback = 要望を送る（GitHub）
 shell-help-test-results = このバージョンのテスト結果
@@ -83,13 +86,20 @@ shell-palette = 要素パレット
 shell-new-diagram = 新しい図を作成
 shell-edge-toggle-hint = 線の描き方を切り替える
 shell-edge-toggle-ortho = 線：直角
-shell-fit-short = 全体
-shell-minimap-show = 全体図の表示
-shell-minimap-show-hint = 全体図（アウトライン）の表示
-shell-minimap-close = 全体図を閉じる
+shell-minimap-show = ミニマップの表示
+shell-minimap-show-hint = ミニマップ（図の全体と、いま見ている範囲）の表示
+shell-minimap-close = ミニマップを閉じる
 shell-close = 閉じる
 shell-resize-text = テキストの幅を変更
 shell-text-pane = SysML v2 テキスト
+shell-text-example =
+    ここに書くと、図に出ます。
+
+    例：
+    package '給水システム' {"{"}
+    {"    "}part def 'ポンプ';
+    {"    "}part def 'タンク';
+    {"}"}
 shell-edit-text-hint = テキストを編集できるようにする。もう一度押すと読み取り専用に戻す
 shell-edit-text = 編集
 shell-nodoc-title = 開いているファイルはありません
@@ -100,6 +110,26 @@ shell-open-file = ファイルを開く
 shell-open-folder = フォルダを開く
 shell-plugins-title = プラグイン
 shell-plugins-add = 追加…
+shell-ai-title = AI と使う
+shell-ai-hint = Claude Code や Codex などの AI に、モデルを読ませる・書き換えさせる方法を見る
+shell-ai-text = Claude Code や Codex などの AI に、パソコンのフォルダにあるモデルを読ませて、抜けを探す・書き換える・図を画像にする、を頼めます。この画面ではなく、AI のアプリから使います。
+shell-ai-step-node = パソコンに Node.js 22 以上をインストールします。
+shell-ai-node-link = Node.js のダウンロード
+shell-ai-step-folder = モデルのフォルダの場所を貼り付けます。
+shell-ai-folder-example = 例：/Users/you/models/kettle
+shell-ai-folder-hint = Mac は Finder でフォルダを選んで option＋command＋C、Windows はフォルダを右クリックして「パスのコピー」でコピーできます。まだファイルにしていないモデルは、先に「ファイル → 名前を付けて保存…」で保存してください。
+shell-ai-step-command = 使う AI のコマンドをコピーし、ターミナルに貼り付けて 1 回実行します。
+shell-ai-claude = Claude Code
+shell-ai-codex = Codex
+shell-ai-copy = コピー
+shell-ai-copy-claude = Claude Code のコマンドをコピー
+shell-ai-copy-codex = Codex のコマンドをコピー
+shell-ai-step-ask = AI のアプリを開き直して、ふだんの言葉で頼みます。
+shell-ai-ask-gap = 「満たす部品の無い要求を挙げて」
+shell-ai-ask-edit = 「部品 Heater が要求 S1 を満たす関係を追加して」
+shell-ai-ask-diagram = 「ブロック定義図を画像で見せて」
+shell-ai-note = AI は、変わる所を見せてからファイルを書き換えます。Modelith はモデルをどこにも送りません。AI のアプリがモデルをどう扱うかは、そのアプリの決まりに従います。
+shell-ai-manual = くわしい手順（マニュアル）
 shell-levels-title = 知らせの重さ
 shell-export-title = エクスポート
 shell-export-text = 表示中の図を、ファイルとしてダウンロードします。draw.io のファイルは、draw.io でそのまま開けます。「画像をコピー」を押すと、ほかのアプリに貼り付けられます。

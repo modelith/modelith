@@ -17,6 +17,8 @@ test("F-FILE-20: 「サンプルを開く」で一覧が出て、選んだサン
   await expect(page.locator("#docName")).toHaveText("intro-structure.sysml");
   await expect(page.locator("#gNodes .node").first()).toBeVisible();
   await expect(page.locator("#problems")).not.toContainText("エラー");
+  await expect(page.locator("#tabbar .tab")).toHaveText([/内部ブロック図：Fan/, /ブロック定義図/]);
+  await expect(page.locator('.tab[aria-selected="true"]')).toHaveText(/内部ブロック図：Fan/);
 });
 
 test("F-FILE-20: 選び直さずに「開く」を押すと、一覧の最初のサンプルが開く（境界値: 既定の選択）", async ({ page }) => {

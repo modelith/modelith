@@ -7,6 +7,7 @@ modelith は **`dev` で次の版を作り、`main` で候補（rc）と安定�
 feat/* fix/* docs/* ...           ──(Squash, エージェントが許可なしでマージ可)──▶  dev ──▶ タグ alpha・beta
 dev                               ──(マージコミット, 次の版の rc.1 のときだけ, メンテナの許可が必須)──▶  main ──▶ タグ rc・正式版・パッチ
 fix/* docs/* test/* ci/* chore/*  ──(マージコミット, メンテナの許可が必須)──▶  main
+claude/*（エージェントの修正・版の書き換え）──(同上)──▶  main
 main, sync/*                      ──(マージコミット, エージェントが許可なしでマージ可)──▶  dev（main に入れたものを戻す）
 ```
 
@@ -64,6 +65,7 @@ git push -u origin feat/kerml-parser
 | トピック → `dev` | Squash | **AI エージェントが許可なしでマージしてよい**。条件: CI（`check` / `conventions`）がグリーン、未解決のレビューコメントがない |
 | `dev` → `main` | マージコミット | **次の版の rc.1 を出すときだけ、メンテナの明示的な許可を得てから**。許可は PR ごとに取り、過去の許可を流用しない |
 | `fix/*`・`docs/*`・`test/*`・`ci/*`・`chore/*` → `main`（候補・安定版の修正と版の書き換え） | マージコミット | メンテナの明示的な許可を得てから |
+| `claude/*` → `main`（エージェントが出す、候補・安定版の修正と版の書き換え。エージェントは `claude/*` しか push できないため） | マージコミット | メンテナの明示的な許可を得てから。中身は上の行と同じものに限る |
 | `main` → `dev`、`sync/*` → `dev`（`main` に入れたものを戻す） | マージコミット | AI エージェントが許可なしでマージしてよい |
 
 この権限はハーネスで強制する。
@@ -73,7 +75,7 @@ git push -u origin feat/kerml-parser
 | 指示 | `CLAUDE.md` に明記 |
 | エージェント | `guard-merge.sh`（PreToolUse）が PR のマージ先とマージ元を確認し、`dev` 向けの Squash（と `main`・`sync/*` → `dev` のマージコミット）は許可、`main` 向けは毎回ユーザーの承認を求め、方式の誤り（トピック → `dev` のマージコミット、`main` への Squash、`sync/*` の Squash 等）は拒否する。マージ先を確認できないときも承認を求める |
 | Git 操作 | `guard-git.sh` が `main` / `dev` への直接 push と、その上での commit / merge をブロック |
-| CI | `scripts/check-pr-base.sh` が PR の向け先を検証する。`main` 向けは `dev`（rc.1）と `fix/*`・`docs/*`・`test/*`・`ci/*`・`chore/*` からのみ。`sync/*` は `dev` 向けのみ |
+| CI | `scripts/check-pr-base.sh` が PR の向け先を検証する。`main` 向けは `dev`（rc.1）と `fix/*`・`docs/*`・`test/*`・`ci/*`・`chore/*`・`claude/*` からのみ。`sync/*` は `dev` 向けのみ |
 | GitHub | `main` / `dev` のルールセットで PR・CI・マージ方式を強制する（後述） |
 
 エージェントは GitHub 上ではメンテナ本人のアカウント権限で動くことがあるため、GitHub 側の設定だけでは

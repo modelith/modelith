@@ -19,7 +19,7 @@ describe("minimapPlace（F-VIEW-4・Q-2）", () => {
     expect(p).toEqual({ bottom: "222px", right: "" });
   });
 
-  it("持ち上げた全体図がボタンの列にかかるときは、ボタンの列の左に寄せる（#267）", () => {
+  it("持ち上げたミニマップがボタンの列にかかるときは、ボタンの列の左に寄せる（#267）", () => {
     // Act
     const p = minimapPlace({ ...ROOM, wrapH: 600, inspH: 380 });
     // Assert
@@ -27,7 +27,7 @@ describe("minimapPlace（F-VIEW-4・Q-2）", () => {
   });
 
   it.each([
-    // 全体図の上の端 = 600 - (190 + 22) - 114 = 274。ボタンの列の下の端 + 間 = 168
+    // ミニマップの上の端 = 600 - (190 + 22) - 114 = 274。ボタンの列の下の端 + 間 = 168
     [190, ""], // 上の端 274（離れている）
     [296, ""], // 上の端 168（ちょうど間の幅を空けている。境界値）
     [297, "54px"], // 上の端 167（間の幅に 1px かかる。境界値）
@@ -38,7 +38,7 @@ describe("minimapPlace（F-VIEW-4・Q-2）", () => {
     expect(p.right).toBe(right);
   });
 
-  it("全体図を隠していれば（高さ 0）、寄せない", () => {
+  it("ミニマップを隠していれば（高さ 0）、寄せない", () => {
     // Act
     const p = minimapPlace({ ...ROOM, wrapH: 300, inspH: 280, miniH: 0 });
     // Assert

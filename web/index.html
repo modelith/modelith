@@ -76,6 +76,10 @@
       <details class="menu" id="helpMenu">
         <summary data-l10n="shell-menu-help"></summary>
         <div class="pop">
+          <a id="manualLink" href="https://modelith.github.io/" target="_blank" rel="noopener" data-l10n="shell-help-manual"></a>
+          <button id="btnGuide" data-l10n="shell-help-guide"></button>
+          <button id="btnAiGuide" data-l10n="shell-help-ai"></button>
+          <div class="sep"></div>
           <a id="bugReportLink" href="https://github.com/modelith/modelith/issues/new?template=bug.yml" target="_blank" rel="noopener" data-l10n="shell-help-bug-report"></a>
           <a href="https://github.com/modelith/modelith/issues/new?template=feedback.yml" target="_blank" rel="noopener" data-l10n="shell-help-feedback"></a>
           <a href="reports/requirements.html" target="_blank" rel="noopener" data-l10n="shell-help-test-results"></a>
@@ -94,6 +98,7 @@
       <button id="btnRedo" data-l10n-title="shell-redo-hint" data-l10n-aria-label="shell-redo" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
     </div>
     <div class="spacer"></div>
+    <button id="btnAi" class="hide-narrow" data-l10n-title="shell-ai-hint" data-l10n="shell-ai-title"></button>
     <div class="sync" id="sync" data-l10n-title="shell-sync-hint"><i></i><span id="syncText" data-l10n="shell-sync-done"></span></div>
     <span class="badge" id="stageBadge" hidden></span>
     <div class="tabs" role="group" data-l10n-aria-label="shell-pane-switch">
@@ -123,6 +128,7 @@
         <div class="panehead"><button id="btnNewDiagram" data-l10n-title="shell-new-diagram-short-hint" data-l10n="shell-new-diagram-plus"></button></div>
         <div class="tree" id="diagramList" role="tree" data-l10n-aria-label="shell-saved-diagrams"></div>
       </div>
+      <section class="guide" id="guide" aria-labelledby="guideTitle" hidden></section>
     </aside>
     <div class="split" id="splitTree" role="separator" aria-orientation="vertical" data-l10n-aria-label="shell-resize-tree"></div>
     <section class="pane diagrampane" data-l10n-aria-label="shell-diagram">
@@ -141,10 +147,10 @@
           <g id="vp"><g id="gEdges"></g><g id="gNodes"></g><g id="gOver"></g></g>
         </svg>
         <div class="zoom">
-          <button id="zIn" data-l10n-aria-label="shell-zoom-in">+</button>
-          <button id="zOut" data-l10n-aria-label="shell-zoom-out">−</button>
-          <button id="zFit" data-l10n-aria-label="shell-fit" style="font-size:12px" data-l10n="shell-fit-short"></button>
-          <button id="zMini" data-l10n-aria-label="shell-minimap-show" data-l10n-title="shell-minimap-show-hint" aria-pressed="true" style="font-size:11px" data-l10n="shell-minimap"></button>
+          <button id="zIn" data-l10n-aria-label="shell-zoom-in" data-l10n-title="shell-zoom-in">+</button>
+          <button id="zOut" data-l10n-aria-label="shell-zoom-out" data-l10n-title="shell-zoom-out">−</button>
+          <button id="zFit" data-l10n-aria-label="shell-fit" data-l10n-title="shell-fit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/></svg></button>
+          <button id="zMini" data-l10n-aria-label="shell-minimap-show" data-l10n-title="shell-minimap-show-hint" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1"/></svg></button>
         </div>
         <div class="toast" id="toast"></div>
         <div class="band" id="band" hidden></div>
@@ -158,7 +164,7 @@
       <div class="panehead"><span id="docName" class="docname"></span><span id="textInfo" data-l10n="shell-text-pane"></span><button id="btnEditText" class="editbtn" aria-pressed="false" data-l10n-title="shell-edit-text-hint" data-l10n="shell-edit-text"></button></div>
       <div class="editor">
         <pre id="hl" aria-hidden="true" tabindex="-1"></pre>
-        <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-l10n-aria-label="shell-text-pane"></textarea>
+        <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-l10n-aria-label="shell-text-pane" data-l10n-placeholder="shell-text-example"></textarea>
       </div>
       <div class="wordline" id="wordLine" aria-live="polite"></div>
       <div class="problems" id="problems"></div>
@@ -201,6 +207,31 @@
     <p id="levelsText"></p>
     <div class="lvlist" id="levelsList"></div>
     <div class="row"><button type="button" id="levelsClose" class="primary" data-l10n="shell-close"></button></div>
+  </div>
+</div>
+<div class="modal" id="aiDialog" hidden role="dialog" aria-modal="true" aria-labelledby="aiTitle" aria-describedby="aiText">
+  <div class="box">
+    <b id="aiTitle" data-l10n="shell-ai-title"></b>
+    <div class="aiguide">
+      <p id="aiText" data-l10n="shell-ai-text"></p>
+      <ol>
+        <li><span data-l10n="shell-ai-step-node"></span> <a href="https://nodejs.org/" target="_blank" rel="noopener" data-l10n="shell-ai-node-link"></a></li>
+        <li><label for="aiFolder" data-l10n="shell-ai-step-folder"></label>
+          <input id="aiFolder" type="text" autocomplete="off" spellcheck="false" data-l10n-placeholder="shell-ai-folder-example" aria-describedby="aiFolderHint">
+          <small id="aiFolderHint" data-l10n="shell-ai-folder-hint"></small>
+        </li>
+        <li><span data-l10n="shell-ai-step-command"></span>
+          <div class="aicmd"><b data-l10n="shell-ai-claude"></b><code id="aiClaude"></code><button type="button" id="aiClaudeCopy" data-l10n="shell-ai-copy" data-l10n-aria-label="shell-ai-copy-claude"></button></div>
+          <div class="aicmd"><b data-l10n="shell-ai-codex"></b><code id="aiCodex"></code><button type="button" id="aiCodexCopy" data-l10n="shell-ai-copy" data-l10n-aria-label="shell-ai-copy-codex"></button></div>
+        </li>
+        <li><span data-l10n="shell-ai-step-ask"></span>
+          <ul><li data-l10n="shell-ai-ask-gap"></li><li data-l10n="shell-ai-ask-edit"></li><li data-l10n="shell-ai-ask-diagram"></li></ul>
+        </li>
+      </ol>
+      <p data-l10n="shell-ai-note"></p>
+      <p><a id="aiManual" href="https://modelith.github.io/" target="_blank" rel="noopener" data-l10n="shell-ai-manual"></a></p>
+    </div>
+    <div class="row"><span class="aistatus" id="aiStatus" role="status"></span><button type="button" id="aiClose" class="primary" data-l10n="shell-close"></button></div>
   </div>
 </div>
 <div class="modal" id="exportDialog" hidden role="dialog" aria-modal="true" aria-labelledby="exportTitle" aria-describedby="exportText">

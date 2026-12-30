@@ -7,6 +7,7 @@ import { eventName } from "../render/sequence";
 import { isPseudoState, stateActionLines, stateName } from "../render/state-machine";
 import { annotationsHtml, noteTitle } from "./annotations";
 import { $, closest, esc } from "./dom";
+import { composing } from "./keyboard";
 import { hasShape, resetShape } from "./edge-shape";
 import { openProjectFile, otherFileText } from "./other-file";
 import { attrText, kindLabel } from "../render/labels";
@@ -84,6 +85,7 @@ function focusInput(): void {
   const fields = attr ? [...document.querySelectorAll<HTMLInputElement>("#insp .attrform input")] : [inp];
   for (const f of fields) {
     f.onkeydown = (ev) => {
+      if (composing(ev)) return;
       if (ev.key === "Enter") act(okAct);
       if (ev.key === "Escape" && inp.id === "renameIn") act("renameCancel");
       if (ev.key === "Escape" && attr) act("attrCancel");

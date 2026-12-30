@@ -374,7 +374,7 @@ const scenes: Scene[] = [
       await page.waitForTimeout(400);
       await page.locator(".tabadd summary").click();
       await page.locator('[data-open-mv="lampStates"]').click();
-      // 開いたときは文字が読める大きさで左上から見せるので、「全体」で図全体を撮る
+      // 開いたときは文字が読める大きさで左上から見せるので、「全体を表示」で図全体を撮る
       await page.locator("#zFit").click();
       await expect(page.locator('#canvas [data-key="s:#done"]')).toBeVisible();
       return [page.locator("#wrap")];
@@ -431,6 +431,26 @@ const scenes: Scene[] = [
       // 未保存の印は、入力の反映の後に付く。開いているファイルとフォルダの一覧の両方に付いてから撮る
       await expect(page.locator(".treepane .dot")).toHaveCount(2);
       return [page.locator(".treepane")];
+    },
+  },
+  {
+    title: "F-GUIDE-1: 初めて使う人への操作の案内",
+    shot: "first-guide",
+    act: async (page) => {
+      await page.locator("#helpMenu > summary").click();
+      await page.locator("#btnGuide").click();
+      return [page.locator("#guide")];
+    },
+  },
+  {
+    title: "F-EDIT-14: まだ何も書いていないファイルの始め方",
+    shot: "empty-file",
+    act: async (page) => {
+      await page.locator("#fileMenu > summary").click();
+      await page.locator("#btnNew").click();
+      await expect(page.locator("#empty")).toBeVisible();
+      await page.mouse.move(0, 0);
+      return [page.locator("#main")];
     },
   },
   {
@@ -536,6 +556,15 @@ const scenes: Scene[] = [
     },
   },
   {
+    title: "F-AI-5: AI と使うの案内",
+    shot: "ai-guide",
+    act: async (page) => {
+      await page.locator("#helpMenu summary").click();
+      await page.locator("#btnAiGuide").click();
+      return [page.locator("#aiDialog .box")];
+    },
+  },
+  {
     title: "F-EDIT-5: 構文エラーを示す問題一覧",
     shot: "problems",
     act: async (page) => {
@@ -559,6 +588,8 @@ const scenes: Scene[] = [
     title: "F-TRACE-2: トレースの抜けを押して、図の要素に足りない関係の案内を出したところ",
     shot: "trace-gap-guide",
     act: async (page) => {
+      // 抜けのある要素は光る（pulse）。撮るときに光を途中で止めると、重なる「＋」の丸の縁が実行ごとに変わるので、初めから光らせない
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.locator("#btnGaps").click();
       await expect(page.locator("#insp .gapguide")).toContainText("この要求を確かめる検証がありません");
       // 図と案内（インスペクタ）だけを撮る。タブバーの「＋」の縁は、実行ごとに 1 画素の揺れが出るので入れない

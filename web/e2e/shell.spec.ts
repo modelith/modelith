@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { stageLabel } from "../src/app/stage";
 import { browserLabel, osLabel } from "../src/app/bug-report";
+import { aiCommand, manualUrl } from "../src/app/manual";
 import type { Download, Page } from "@playwright/test";
 import { expect, openApp, test } from "./fixtures";
 
@@ -77,6 +78,59 @@ test("F-TEL-2: ヘルプの「不具合を報告（GitHub）」は、版と環�
   expect([...href.searchParams.keys()].sort()).toEqual(["env", "template", "version"]);
 });
 
+test("Q-9: ヘルプの先頭の「使い方（マニュアル）」は、動いている版のマニュアルを新しいタブで開く", async ({ page }) => {
+  // Arrange
+  await openApp(page);
+  // Act
+  await page.locator("#helpMenu summary").click();
+  // Assert
+  const link = page.locator("#helpMenu .pop > *").first();
+  await expect(link).toHaveText("使い方（マニュアル）");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("href", manualUrl(pkg.version, "guide/what-is-modelith"));
+});
+
+test("F-AI-5: 見出しの「AI と使う」で、フォルダの場所を入れると、AI のアプリに登録するコマンドをコピーでき、Esc で閉じられる", async ({ page }) => {
+  // Arrange
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    Object.assign(window, { copied });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) } });
+  });
+  await openApp(page);
+  // Act
+  await page.locator("header").getByRole("button", { name: "AI と使う", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "AI と使う" });
+  await dialog.getByLabel("モデルのフォルダの場所").fill('"/Users/you/my model/"');
+  await dialog.getByRole("button", { name: "Claude Code のコマンドをコピー" }).click();
+  await dialog.getByRole("button", { name: "Codex のコマンドをコピー" }).click();
+  // Assert
+  const claude = aiCommand("claude", pkg.version, "/Users/you/my model");
+  const codex = aiCommand("codex", pkg.version, "/Users/you/my model");
+  await expect(dialog.getByRole("status")).toHaveText("コマンドをコピーしました。ターミナルに貼り付けて実行してください");
+  await expect(dialog.locator("#aiClaude")).toHaveText(claude);
+  await expect(dialog.locator("#aiCodex")).toHaveText(codex);
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([claude, codex]);
+  await expect(dialog.getByRole("link", { name: "くわしい手順（マニュアル）" })).toHaveAttribute("href", manualUrl(pkg.version, "guide/ai"));
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#btnAi")).toBeFocused();
+});
+
+test("F-AI-5: 「ヘルプ」からも「AI と使う」を開け、フォルダの場所を入れずにコピーすると、入力欄へ案内する", async ({ page }) => {
+  // Arrange
+  await openApp(page);
+  await page.locator("#helpMenu summary").click();
+  await page.locator("#btnAiGuide").click();
+  await expect(page.locator("#aiFolder")).toBeFocused();
+  // Act
+  await page.locator("#aiClaudeCopy").click();
+  // Assert
+  await expect(page.locator("#aiStatus")).toHaveText("先に、モデルのフォルダの場所を入力してください");
+  await expect(page.locator("#aiFolder")).toBeFocused();
+  await expect(page.locator("#aiClaude")).toContainText("フォルダの場所");
+});
+
 test("C-8: 見出しと「ヘルプ」に、版の名前から決めた開発段階を示す", async ({ page }) => {
   // Arrange（テストは辞書を入れずに動くので、説明の文はここに書く。stageLabel からは、どの段階かだけを使う）
   const NOTES: Record<string, string> = { alpha: "開発中の alpha 版", beta: "機能を固定した beta 版", rc: "正式版の候補（rc）" };
@@ -150,21 +204,21 @@ test.describe("狭い画面", () => {
     test.describe(colorScheme === "light" ? "明るい配色" : "暗い配色", () => {
       test.use({ colorScheme });
 
-      test(`F-VIEW-4・Q-2: 幅 390px でインスペクタを開いても、全体図が拡大・縮小のボタン（「全体図」まで）に重ならない（${colorScheme === "light" ? "明るい" : "暗い"}配色）`, async ({ page }) => {
+      test(`F-VIEW-4・Q-2: 幅 390px でインスペクタを開いても、ミニマップが拡大・縮小のボタン（「ミニマップ」まで）に重ならない（${colorScheme === "light" ? "明るい" : "暗い"}配色）`, async ({ page }) => {
         // Arrange
         await openApp(page);
         await expect(page.locator("#mini")).toBeVisible();
         // Act
         await page.locator("#gNodes .node").first().click();
         await expect(page.locator("#insp")).toBeVisible();
-        // Assert（4 つ目のボタン「全体図」を含め、どのボタンとも矩形が交わらない）
+        // Assert（4 つ目のボタン「ミニマップ」を含め、どのボタンとも矩形が交わらない）
         const mini = await page.locator("#mini").boundingBox();
         expect(mini).not.toBeNull();
         for (const id of ["#zIn", "#zOut", "#zFit", "#zMini"]) {
           const b = await page.locator(id).boundingBox();
           expect(b).not.toBeNull();
           const apart = b!.x + b!.width <= mini!.x || mini!.x + mini!.width <= b!.x || b!.y + b!.height <= mini!.y || mini!.y + mini!.height <= b!.y;
-          expect(apart, `${id} と全体図が重なっている`).toBe(true);
+          expect(apart, `${id} とミニマップが重なっている`).toBe(true);
         }
       });
     });
@@ -232,4 +286,16 @@ test("F-EXP-1・F-EXP-2: 「やめる」で閉じると、何もダウンロー�
   // Assert
   await expect(page.locator("#exportDialog")).toBeHidden();
   expect(downloads).toBe(0);
+});
+
+test("F-VIEW-2: タブが並びきらない幅でも、図を開く「＋」は見えていて押せる", async ({ page }) => {
+  // Arrange（名前の長いタブが 4 つ並ぶサンプルを、図の幅が狭くなる画面で開く）
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openApp(page);
+  // Act
+  const add = page.locator(".tabadd > summary");
+  // Assert
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await add.click();
+  await expect(page.locator('.tabadd [data-open="structure"]')).toBeVisible();
 });

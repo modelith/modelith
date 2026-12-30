@@ -43,6 +43,7 @@ A model you write as text becomes a diagram right away, and what you change in t
 - **Diagrams for each purpose.** Show the same model from the angle you need: block definition, internal block, activity, state machine, sequence, traceability and more. Export them as SVG or draw.io.
 - **Spot gaps in your requirements.** Follow the chain from stakeholder needs through architecture to verification, and see where derivation, satisfaction or verification is missing.
 - **Readable without knowing SysML v2.** Hover over a keyword in the text or the name of a diagram to see what it means.
+- **Work on it with AI (0.3.0 release candidate).** Connect Claude Code, Codex or another AI app to a folder on your computer, and it can find gaps, edit the model and draw diagrams. See [Use with AI](#use-with-ai).
 - **Just open a browser.** No installation and no account. Open a local folder like in VS Code, then edit and save.
 - **Your model stays with you.** Modelith does not send your model anywhere and uses no analytics. A model is plain text, so you can track changes with Git.
 
@@ -66,6 +67,17 @@ Modelith is published in three channels. Each keeps its own last session, drafts
 
 The app's screens are in Japanese for now. An English version is planned for 0.4.0.
 
+## Use with AI
+
+You use this from your AI app, not from the Modelith screen. It is in the 0.3.0 release candidate and needs [Node.js](https://nodejs.org/) 22 or later. Run one of these once, with the path of the folder that holds your model:
+
+```bash
+claude mcp add --scope user modelith -- npx -y modelith-cli@next mcp "/path/to/your/model"   # Claude Code
+codex mcp add modelith -- npx -y modelith-cli@next mcp "/path/to/your/model"    # Codex
+```
+
+Then ask in plain words, such as "List the requirements that no part satisfies" or "Show me the block definition diagram as an image". The AI shows you what will change before it writes to your files. See [the manual](https://modelith.github.io/next/guide/ai) (in Japanese) for details.
+
 ## SysML v2 support
 
 Modelith supports the commonly used parts of the SysML v2 textual notation, and draws them in the diagrams people use most.
@@ -86,7 +98,7 @@ The plan may change based on user feedback. If you need a notation, please let u
 
 ## Roadmap
 
-**0.1.0** is the first stable version. **0.2.0** is in release candidates; try it in the release candidate channel.
+**0.2** is the current stable version. **0.3.0** is in release candidates; try it in the release candidate channel.
 
 | Version | What you can do |
 | --- | --- |

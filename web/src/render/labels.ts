@@ -85,14 +85,14 @@ export const savedViewHint = (std: string | null): string => viewHint(stdViewLab
  * タブのツールチップ。タブの名前が図の種類の名前と同じなら補足つきの文だけを、違えば（対象や工程が付く、作成した図）
  * タブの名前の下の行に補足つきの文を出す。
  *
- * @param name タブの名前（「ibd Vehicle」・「作成した図「概要」」など）
+ * @param name タブの名前（「内部ブロック図：Vehicle」・「作成した図「概要」」など）
  * @param label 図の種類の、画面での名前（「すべて」・「内部ブロック図」など）
  * @param hint 図の種類のツールチップ（viewHint・savedViewHint）
  * @returns タブのツールチップの文
  * @example
  * tabTitle("すべて", "すべて", "すべて（SysML v2 では GeneralView で描く図）")  // → "すべて（SysML v2 では GeneralView で描く図）"
- * tabTitle("ibd Vehicle", "内部ブロック図", "内部ブロック図（SysML v2 では InterconnectionView）")
- * // → "ibd Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）"
+ * tabTitle("内部ブロック図：Vehicle", "内部ブロック図", "内部ブロック図（SysML v2 では InterconnectionView）")
+ * // → "内部ブロック図：Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）"
  */
 export const tabTitle = (name: string, label: string, hint: string): string => (name === label ? hint : `${name}\n${hint}`);
 

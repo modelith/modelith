@@ -21,14 +21,17 @@ import { initEditor } from "./app/editor";
 import { initWordHelp } from "./app/word-help";
 import { initTextMode } from "./app/text-mode";
 import { initExportDialog, showExportDialog } from "./app/export-dialog";
+import { initAiGuide } from "./app/ai-guide";
 import { initLevelsDialog, showLevelsDialog } from "./app/levels-dialog";
-import { initFiles } from "./app/files";
+import { initFiles, openStartSample } from "./app/files";
+import { initGuide, restartGuide } from "./app/guide";
+import { manualUrl } from "./app/manual";
 import { closeMenus, initMenuBar } from "./app/menubar";
 import { initHistory, redo, undo } from "./app/history";
 import { initInspector, renderInspector } from "./app/inspector";
 import { setSelection } from "./app/ops";
 import { createDiagram } from "./app/view-ops";
-import { applyPanes, DOC_TABS_KEY, initPanels, initTabs, loadUi, resumeTabs, saveUi, TABS_KEY, UI_KEY } from "./app/panels";
+import { applyPanes, DOC_TABS_KEY, initPanels, initTabs, isNarrow, loadUi, NARROW_QUERY, resumeTabs, saveUi, setTab, TABS_KEY, UI_KEY } from "./app/panels";
 import { loadingView, watchLoading } from "./app/loading";
 import { recoveryHtml, showStartupBox, startupErrorHtml } from "./app/recovery";
 import { highlight, render, renderMinimap } from "./app/render";
@@ -90,6 +93,8 @@ function initMenus(): void {
   $("#appCopyright").textContent = __APP_COPYRIGHT__;
   // AGPL §13：動いている版のソースを指す
   if (__APP_COMMIT__) $<HTMLAnchorElement>("#sourceLink").href = `https://github.com/modelith/modelith/tree/${__APP_COMMIT__}`;
+  // マニュアルは、動いている版のものを開く（Q-9）
+  $<HTMLAnchorElement>("#manualLink").href = manualUrl(__APP_VERSION__, "guide/what-is-modelith");
   // 不具合の報告の下書きに、版と環境を書き込む（F-TEL-2）。開くだけで、送るのは利用者が GitHub で送ったとき
   $<HTMLAnchorElement>("#bugReportLink").href = bugReportUrl(__APP_VERSION__, __APP_COMMIT__, navigator.userAgent);
   // ライセンスの中身（AGPL-3.0・プラグイン例外・無保証）は、動いている版の GitHub のライセンスの節で読んでもらう
@@ -111,6 +116,26 @@ function chooseEdgeStyle(s: "ortho" | "curve"): void {
   render();
 }
 
+/**
+ * 操作の案内（F-GUIDE-1）をつなぐ。「ヘルプ」の「操作の案内」では、起動したときのサンプルを開き、案内の見える所を表示してから、最初の手順から出す。
+ *
+ * @param firstVisit このブラウザで初めて使うか
+ */
+function initGuideCard(firstVisit: boolean): void {
+  initGuide({
+    firstVisit,
+    narrow: window.matchMedia(NARROW_QUERY),
+    onNew: () => $("#btnNew").click(),
+    onSamples: () => $("#btnSample").click(),
+    onClose: () => toast(t("app-guide-closed")),
+  });
+  $("#btnGuide").onclick = () => {
+    openStartSample();
+    setTab(isNarrow() ? "diagram" : "tree");
+    restartGuide();
+  };
+}
+
 /** 表示中の図を自動で並べ直し、全体を表示する（図のツールバーと図のメニューの「整列」）。 */
 function relayoutView(): void {
   relayout();
@@ -118,7 +143,7 @@ function relayoutView(): void {
   toast(t("shell-layout-done"));
 }
 
-/** 全体図（ミニマップ）の表示を切り替え、設定を保存する（図の右下の「全体図」と、表示のメニューの「全体図」）。 */
+/** ミニマップの表示を切り替え、設定を保存する（図の右下の「ミニマップ」と、表示のメニューの「ミニマップ」）。 */
 function toggleMinimap(): void {
   S.ui.mini = !S.ui.mini;
   saveUi();
@@ -280,6 +305,8 @@ function resetSettingsAndReload(): void {
 // 画面の組み立て。途中で失敗したら、白い画面のままにせず、保存した設定を初期化して読み直す操作を示す（Q-7）
 try {
   $("#defs").innerHTML = DEFS;
+  // 起動すると図のタブを必ず記憶するので、その記憶が無ければ、このブラウザで初めて使う（F-GUIDE-1）
+  const firstVisit = store.get(TABS_KEY) === null;
   loadUi();
   if (store.get(EDGE_KEY) === "curve") setEdgeStyle("curve");
   initInspector();
@@ -293,8 +320,10 @@ try {
   initHistory();
   initExportDialog();
   initLevelsDialog();
+  initAiGuide();
   initMenus();
   initToolbar();
+  initGuideCard(firstVisit);
   await initFiles(START_SAMPLE, { samples: sampleChoices(), onResumed: resumeTabs });
   // タブの対象を選び、図を画面に合わせるのは、最初の解析結果が届いてから
   await settled();

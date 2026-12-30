@@ -1,7 +1,15 @@
 # 図・パネル・問題一覧と、図からの編集の知らせ（日本語）。書き方は docs/development/l10n.md、言葉づかいは docs/development/ui-writing.md。
 
+# まだ何も書いていないファイルの、始め方の案内（F-EDIT-14）
+app-empty-title = 最初の要素を置いてみましょう
+app-empty-text = 道具で置いても、テキストに書いても作れます。
+app-empty-part = 部品を置く
+app-empty-requirement = 要求を置く
+app-empty-sample = サンプルを見る
+
 # 図のタブ
 app-tab-no-target = （未選択）
+app-tab-with-target = { $label }：{ $target }
 app-tab-with-phase = { $label }：{ $phase }
 app-tab-saved-view = 作成した図「{ $name }」
 app-tab-close = タブを閉じる
@@ -199,6 +207,10 @@ app-level-rule = チェックルール：{ $plugin }／{ $rule }
 app-level-rule-not-loaded = チェックルール：{ $kind }（読み込んでいません）
 app-levels-text = 問題一覧に出す知らせの重さを、種類ごとに選びます。選んだ重さはプロジェクトの設定（modelith.json）に保存し、チームの全員とコマンドラインのチェックに使われます。構文エラーと見つからない型の重さは変えられません。
 app-levels-text-no-project = 知らせの重さは、プロジェクトの設定（modelith.json）に保存します。フォルダを開いて「プロジェクトにする」を選ぶと、変えられるようになります。
+app-ai-folder = フォルダの場所
+app-ai-folder-missing = 先に、モデルのフォルダの場所を入力してください
+app-ai-copied = コマンドをコピーしました。ターミナルに貼り付けて実行してください
+app-ai-copy-failed = コピーできませんでした。コマンドを選択してコピーしてください
 app-levels-changed = 知らせの重さを変更しました
 
 # 失敗の知らせ（ブラウザのエラーを、利用者に見せる文にする）
@@ -213,3 +225,19 @@ app-error-aborted = 操作が取り消されました
 app-error-not-readable = ファイルを読み込めません。他のアプリで使われていないか確かめて、もう一度試してください
 app-error-save-again = { $reason }。「名前を付けて保存」で保存し直せます
 app-unexpected = 予期しない問題が起きました。テキストはそのまま残っています
+
+# 初めて使う人への操作の案内（F-GUIDE-1）
+app-guide-title = はじめての方へ
+app-guide-intro = Modelith は、システムの設計を図とテキストで書くエディタです。どちらを直しても、もう一方が変わります。電気ケトルの例で試してみましょう。
+app-guide-select = 図の箱を 1 つ押す
+app-guide-select-note = テキストの同じ所に色が付き、下に詳しい内容が出ます
+app-guide-rename = 「名前を変更」で名前を変える
+app-guide-rename-note = 図とテキストが一緒に変わります。「元に戻す」で戻せます
+app-guide-gap = 「トレースの抜け」を押す
+app-guide-gap-note = 確かめる検証の無い要求など、設計の抜けが見つかります
+app-guide-step-done = 済み
+app-guide-done = ひと通り試せました。次は、自分のモデルを作ってみましょう。
+app-guide-new = 新しいファイル
+app-guide-samples = ほかのサンプル
+app-guide-close = 案内を閉じる
+app-guide-closed = 「ヘルプ」の「操作の案内」から、いつでも開けます

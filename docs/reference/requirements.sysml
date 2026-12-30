@@ -262,6 +262,12 @@ package ModelithRequirements {
                    線の端のつまみを、同じ要素の別の縁や接続点へ動かすと、端をそこへ付け替える。調整した線の形は配置ファイルに残し（ADR-0005）、要素を動かしても曲がり角は動かさない。
                    エクスポートした SVG と draw.io にも、調整した形で書く。テキストは変えない */
         }
+        requirement def <'F-VIEW-18'> PortAlignReq {
+            doc /* つながったポート（向かい合う縁にあり、曲がり角を足していない線の両端）の位置をそろえ、間の線をまっすぐにできる。
+                   要素を動かすとき、またはポートを縁に沿って動かすとき、相手のポートとの差が 8 以内になれば、10 単位の格子ではなく相手のポートの位置に合わせ、合った組を補助線で示す。
+                   複数の要素を選ぶと、インスペクタと右クリックメニューの「ポートをそろえる」で、最も左の要素を基準にまとめてそろえる。ほかの要素に重なる位置へは動かさない。
+                   座標の無い要素を自動で並べるときと「整列」でも、同じ段の要素のポートをそろえる（動かすのは上下の段に重ならない範囲まで）。既に置かれている要素は動かさない */
+        }
         requirement def <'F-VIEW-17'> TabsPerFileReq {
             doc /* 図のタブは、ファイルごとに持つ。ファイルを切り替えると、そのファイルで最後に開いていたタブと表示中の図に戻り、初めて開くファイルは「すべて」の図から始める。
                    ファイルごとのタブはブラウザに記憶する。表示中の図にそのファイルの要素が無いときも、別の図に切り替えずに開いたままにし、
@@ -730,6 +736,7 @@ package ModelithRequirements {
         #derivation dependency from SequenceReq to ViewsNeed;
         #derivation dependency from CanvasReq to ViewsNeed;
         #derivation dependency from EdgeShapeReq to ViewsNeed;
+        #derivation dependency from PortAlignReq to ViewsNeed;
         #derivation dependency from TabsPerFileReq to ViewsNeed;
         #derivation dependency from TreeReq to ViewsNeed;
         #derivation dependency from PhaseReq to TraceNeed;
@@ -916,6 +923,7 @@ package ModelithRequirements {
         satisfy TrademarkReq by AppShell;
         satisfy CanvasReq by DiagramUI;
         satisfy EdgeShapeReq by DiagramUI;
+        satisfy PortAlignReq by DiagramUI;
         satisfy TabsPerFileReq by DiagramUI;
         satisfy TreeReq by DiagramUI;
         satisfy PhaseReq by Core;
@@ -1199,6 +1207,19 @@ package ModelithRequirements {
             doc /* web/src/app/tap.test.ts：タップ（動きと時間の上限）とダブルタップ（間の時間と離れ方の上限）の判定 */
             objective {
                 verify PhoneTextReq;
+            }
+        }
+        verification def PortAlignTest {
+            doc /* web/src/render/port-align.test.ts：向かい合うポートの組の集め方（縁の向き・位置の前後・曲がり角・入れ子）、動かしている要素とポートが相手に合う距離の境目（8）、まとめてそろえる計算（連鎖・重なるときは動かさない・上限・入れ子）、自動の配置でポートの高さがそろうこと */
+            objective {
+                verify PortAlignReq;
+                verify LayoutReq;
+            }
+        }
+        verification def PortAlignE2E {
+            doc /* web/e2e/port-align.spec.ts：ブロックを動かすとつながったポートの高さに合って線がまっすぐになり補助線が出ること、複数選択の「ポートをそろえる」、「整列」の後の線がまっすぐなこと（Chromium で操作） */
+            objective {
+                verify PortAlignReq;
             }
         }
         verification def FitScaleTest {

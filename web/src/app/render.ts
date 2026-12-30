@@ -98,7 +98,7 @@ function handleMarkup(h: EndSpec, R: number): string {
 
 /**
  * 線を引くための＋ハンドルと、描きかけの線を、図の上の重ね描きの層（#gOver）に描き直す。
- * 選択中の要素の上下左右（既に接続点がある向きを除く。メモには出さない）と、ポインタが乗っている縁にハンドルを出す。シーケンス図では描きかけのメッセージだけを描く。
+ * 選択中の要素の上下左右（既に接続点がある向きを除く。メモには出さない）と、ポインタが乗っている縁にハンドルを出す。動かしている要素・ポートが相手のポートにそろったら、補助線も描く。シーケンス図では描きかけのメッセージだけを描く。
  */
 export function renderOverlay(): void {
   const g = $("#gOver");
@@ -130,6 +130,8 @@ export function renderOverlay(): void {
   }
   if (S.hover && vis.has(S.hover.node) && !w) hs.push(S.hover);
   for (const h of hs) s += handleMarkup(h, R);
+  for (const [p, q] of S.guides)
+    s += `<path class="guide" d="M${p[0]},${p[1]} L${q[0]},${q[1]}" stroke="var(--sel)" stroke-width="1.5" stroke-dasharray="4 3" fill="none" vector-effect="non-scaling-stroke"/>`;
   if (w && !w.seq) {
     const a = nodeByKey(w.from.node);
     if (a) {

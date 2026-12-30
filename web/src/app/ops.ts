@@ -19,6 +19,7 @@ import { cancelConnect, clearSel, S } from "./state";
 import { commitLayout, dismissToast, setText, settled, toast } from "./sync";
 import { CC, curLayout, nodeByKey, phaseLabel } from "./views";
 import type { Pos } from "../render/layout";
+import { alignPorts, portLinks } from "../render/port-align";
 import { isPackageName, packageNameFor } from "./new-package";
 import { guideStep } from "./guide";
 import { renamedMessage } from "./rename-text";
@@ -510,6 +511,35 @@ export function toggleSel(key: string): void {
 }
 
 export type AlignMode = "left" | "top" | "hspace" | "vspace";
+
+/**
+ * 選択中の要素の間に、位置をそろえられるポートどうしの線があるか（「ポートをそろえる」を出すか）。
+ *
+ * @returns 選択中の 2 つの要素の、向かい合うポートをつなぐ線があれば true
+ * @example
+ * // A の出力と B の入力がつながっていて、A と B を選んでいる
+ * canAlignPorts() // → true
+ * // A だけを選んでいる
+ * canAlignPorts() // → false
+ */
+export const canAlignPorts = (): boolean => portLinks(CC(), curLayout(), S.view).some((l) => S.selSet.has(l.a.node) && S.selSet.has(l.b.node));
+
+/**
+ * 選択中の要素を動かして、つながったポートの位置をそろえ、配置を確定してトーストで知らせる（F-VIEW-18）。
+ * 最も左の要素は動かさない。動かすものが無ければ、そのことをトーストで知らせる。
+ */
+export function alignSelPorts(): void {
+  const L = curLayout();
+  const moved = alignPorts(CC(), L, S.view, [...S.selSet]);
+  if (!moved.size) {
+    toast(t("app-align-ports-none"));
+    return;
+  }
+  for (const [k, p] of moved) L.pos[k] = p;
+  commitLayout();
+  usage().count("layout.align");
+  toast(t("app-aligned-ports"));
+}
 
 /**
  * 選んだ要素を揃える・等間隔に並べる（座標は必ずある前提で呼ぶ）。L を書き換える。

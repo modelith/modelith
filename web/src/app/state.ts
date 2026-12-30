@@ -1,5 +1,6 @@
 // アプリの状態。テキストが唯一の正本で、P（解析結果）・M（モデル）・layout はテキストから作り直す（ADR-0001）。
 
+import type { Guide } from "../render/port-align";
 import type { Model, ParseResult, PlacedDiagnostic, PortDir, RuleFinding } from "../core";
 import type { Layout, Side } from "../render/layout";
 import type { PluginNote } from "./plugins";
@@ -79,6 +80,8 @@ export interface AppState {
   tf: Transform;
   tool: Tool | null;
   band: { x0: number; y0: number; x1: number; y1: number } | null;
+  /** 動かしている要素・ポートが相手のポートにそろったことを示す補助線（動かしている間だけ。F-VIEW-18）。 */
+  guides: Guide[];
   mini: MiniState | null;
   edgeStyle: "ortho" | "curve";
   hover: EndSpec | null;
@@ -152,6 +155,7 @@ export const S: AppState = {
   tf: { x: 40, y: 40, s: 1 },
   tool: null,
   band: null,
+  guides: [],
   mini: null,
   edgeStyle: "ortho",
   hover: null,

@@ -5,7 +5,7 @@
 
 import type { Model } from "../core/types.ts";
 import { drawioDocument, svgDocument, type DiagramImage } from "./diagram-export.ts";
-import { placeView } from "./geometry.ts";
+import { placeAligned } from "./port-align.ts";
 import { emptyView, type Layout, type ViewLayout } from "./layout.ts";
 import type { EdgeStyle } from "./svg.ts";
 import { contentOf, layoutKey, resolveTarget, viewDef, type ViewContent, type ViewTarget } from "./view-content.ts";
@@ -48,7 +48,7 @@ export function prepareDiagram(model: Model, target: ViewTarget, layout: Readonl
   const resolved = resolveTarget(model, target);
   const content = contentOf(model, resolved, layout);
   const own = structuredClone(layout[layoutKey(resolved)] ?? emptyView());
-  placeView(content, viewDef(resolved.view), own.pos, model.phases?.[0] ?? null);
+  placeAligned(content, viewDef(resolved.view), own.pos, model.phases?.[0] ?? null);
   return { target: resolved, content, layout: own };
 }
 

@@ -53,6 +53,7 @@ app-inspect-align-left = 左揃え
 app-inspect-align-top = 上揃え
 app-inspect-align-hspace = 横に等間隔
 app-inspect-align-vspace = 縦に等間隔
+app-inspect-align-ports = ポートをそろえる
 app-inspect-phase-multi-label = フェーズをまとめて設定
 app-inspect-phase-multi-placeholder = フェーズをまとめて設定…
 
@@ -201,6 +202,7 @@ app-inspect-menu-align-left = 左を揃える
 app-inspect-menu-align-top = 上を揃える
 app-inspect-menu-align-hspace = 横に等間隔で並べる
 app-inspect-menu-align-vspace = 縦に等間隔で並べる
+app-inspect-menu-align-ports = つながったポートをそろえる
 app-inspect-menu-phase-multi = フェーズをまとめて設定
 app-inspect-menu-delete-multi = { $count } 個をまとめて削除
 app-inspect-menu-message = メッセージ { $index }

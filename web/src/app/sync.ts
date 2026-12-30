@@ -3,7 +3,7 @@
 import { CORE_STOPPED, lineOf, type CoreClient, type CoreSupervisorHooks, type Model, type ParseResult, type PlacedDiagnostic, type Problem, type RuleFinding } from "../core";
 import { $, esc } from "./dom";
 import { errorText } from "./error-text";
-import { placeView } from "../render/geometry";
+import { placeAligned } from "../render/port-align";
 import { scheduleRecord } from "./history";
 import { renderInspector } from "./inspector";
 import { emptyView, type Layout } from "../render/layout";
@@ -218,14 +218,14 @@ function refresh(fromText: boolean): void {
 }
 
 /**
- * 表示中のビューで座標の無い要素を自動で並べる（S.layout を書き換える。F-VIEW-3）。並べ方は placeView（シーケンス図では何もしない）。
+ * 表示中のビューで座標の無い要素を自動で並べる（S.layout を書き換える。F-VIEW-3）。並べ方は placeAligned（シーケンス図では何もしない）。
  * 文書を切り替えて、その文書の解析結果がまだ届いていない間も何もしない（今のモデルは前の文書のものなので。#224）。
  */
 export function ensureLayout(): void {
   if (S.view === "seq" || awaitingModel) return;
   const v = curView();
   const c = viewContent(S.M, v);
-  placeView(c, v, curLayout().pos, S.M.phases?.[0] ?? null);
+  placeAligned(c, v, curLayout().pos, S.M.phases?.[0] ?? null);
 }
 
 // 確定した配置（配置ファイルの文字列）。自動で置いただけの座標は含めない。

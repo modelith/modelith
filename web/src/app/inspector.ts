@@ -13,7 +13,7 @@ import { openProjectFile, otherFileText } from "./other-file";
 import { attrText, kindLabel } from "../render/labels";
 import type { Pin } from "../render/geometry";
 import { centerOn, placeMinimap, render, scrollEditorTo } from "./render";
-import { OPS, MSGOPS, PHASEOPS, alignSel, deleteSel, selNodes, setPhaseSel, uniqueChild, type AlignMode } from "./ops";
+import { OPS, MSGOPS, PHASEOPS, alignSel, alignSelPorts, canAlignPorts, deleteSel, selNodes, setPhaseSel, uniqueChild, type AlignMode } from "./ops";
 import { openTab, renderTree, setTab } from "./panels";
 import { DIR_LABEL, PINOPS, selPinInfo } from "./pins";
 import { relOptions, type RelChoice, type RelKind } from "./relations";
@@ -178,6 +178,7 @@ function multiHtml(): string {
   return (
     `<div class="what"><small>${esc(t("app-inspect-multi-count", { count: String(ns.length) }))}</small><b>${esc(ns.length > 3 ? t("app-inspect-multi-names-more", { names, count: String(ns.length - 3) }) : names)}</b></div><div class="acts">` +
     `<button data-act="alLeft">${esc(t("app-inspect-align-left"))}</button><button data-act="alTop">${esc(t("app-inspect-align-top"))}</button><button data-act="alH">${esc(t("app-inspect-align-hspace"))}</button><button data-act="alV">${esc(t("app-inspect-align-vspace"))}</button>` +
+    (canAlignPorts() ? `<button data-act="alPorts">${esc(t("app-inspect-align-ports"))}</button>` : "") +
     (phases
       ? `<select id="phaseSelMulti" aria-label="${esc(t("app-inspect-phase-multi-label"))}" ${SELECT_STYLE}><option value="">${esc(t("app-inspect-phase-multi-placeholder"))}</option>${phases.map((p) => `<option value="${esc(p)}">${esc(phaseLabel(p))}</option>`).join("")}</select>`
       : "") +
@@ -570,6 +571,9 @@ export function act(a: string): void {
     return;
   }
   switch (a) {
+    case "alPorts":
+      alignSelPorts();
+      return;
     case "cancel":
       cancelConnect();
       render();

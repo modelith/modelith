@@ -8,6 +8,7 @@ import { boxesOf, pinPoint, pinsOf, type Box } from "../render/geometry";
 import { relOptions } from "./relations";
 import { gapMarkTitles } from "./gap-guide";
 import { minimapPlace } from "./minimap-place";
+import { placeNameEdit } from "./name-edit";
 import { gapRelOptions } from "./trace-gap";
 import { S, type EndSpec } from "./state";
 import { CV, SEQ, seqGeom, seqMarkup, svgMarkup } from "../render/svg";
@@ -152,7 +153,7 @@ export function renderOverlay(): void {
 }
 
 /**
- * 表示の移動・拡大（S.tf）を図・方眼の背景・ミニマップの表示範囲に反映し、重ね描きの層を描き直す。
+ * 表示の移動・拡大（S.tf）を図・方眼の背景・ミニマップの表示範囲・名前の入力欄に反映し、重ね描きの層を描き直す。
  */
 export function applyTf(): void {
   updateMiniVp();
@@ -161,6 +162,7 @@ export function applyTf(): void {
   const w = $("#wrap");
   w.style.backgroundSize = `${20 * s}px ${20 * s}px`;
   w.style.backgroundPosition = `${x}px ${y}px`;
+  placeNameEdit();
   renderOverlay();
 }
 

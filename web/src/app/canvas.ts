@@ -13,6 +13,7 @@ import { pinsFor } from "./pins";
 import { applyTf, boxOf, grabEdge, highlight, render, renderOverlay, scrollEditorTo } from "./render";
 import { cancelConnect, clearSel, S, type EndSpec } from "./state";
 import { dragCorner, dragSegment, moveEnd, nearestSegment, resetShape, setShape, shiftBends, straightenCorner, type Grab } from "./edge-shape";
+import { alignedGuides, dragPort, portLinks, pullToPorts, tidy } from "../render/port-align";
 import { packageBoxes, SEQ, seqGeom } from "../render/svg";
 import { commitLayout, toast } from "./sync";
 import { CC, curLayout, curView, edgeById, nodeByKey, viewContent, visibleNodes } from "./views";
@@ -231,9 +232,27 @@ function onPointerDown(ev: PointerEvent): void {
 }
 
 /**
+ * 要素を、動かし始めの位置から dx・dy だけ動かす（配置を書き換える。描き直しは呼び出し側）。ふだんは 10 単位の格子に合わせ、
+ * つながった相手のポートに近ければ、格子ではなくポートの位置に合わせて補助線（S.guides）を出す（F-VIEW-18）。
+ *
+ * @param items 動かす要素のキーと、動かし始めの座標
+ * @param dx 横に動かす量（図の座標）
+ * @param dy 縦に動かす量（図の座標）
+ */
+function moveNodes(items: readonly { key: string; p: Pos }[], dx: number, dy: number): void {
+  const L = curLayout();
+  const moving = new Set(items.map((i) => i.key));
+  for (const { key, p } of items) L.pos[key] = [p[0] + dx, p[1] + dy];
+  const [px, py] = pullToPorts(portLinks(CC(), L, S.view), moving);
+  const to = (v: number, pull: number | null): number => (pull === null ? snap(v) : tidy(v + pull));
+  for (const { key, p } of items) L.pos[key] = [to(p[0] + dx, px), to(p[1] + dy, py)];
+  S.guides = alignedGuides(portLinks(CC(), L, S.view), moving);
+}
+
+/**
  * 図の上でポインタを動かしたとき。押していないマウスなら、縁に＋ハンドルを出す。
  * ピンチなら拡大・縮小し、ドラッグ中ならその種類に応じて、メッセージ・線を引く、接続点を縁に沿って動かす、
- * 範囲選択の枠を描く、要素（複数選択ならまとめて）を 10 単位で動かす、表示範囲を動かす。5px 未満の動きは無視する。
+ * 範囲選択の枠を描く、要素（複数選択ならまとめて）を動かす、表示範囲を動かす。5px 未満の動きは無視する。
  *
  * @param ev ポインタのイベント
  */
@@ -324,8 +343,12 @@ function onPointerMove(ev: PointerEvent): void {
     // 選択中の接続点は縁に沿って動かす
     const n = nodeByKey(drag.node);
     if (!n) return;
-    const nb = nearestBorder(boxOf(n), cx, cy);
-    (curLayout().pins[drag.node] ||= {})[drag.pin] = [nb.side, nb.t];
+    const at = dragPort(CC(), curLayout(), S.view, drag.node, drag.pin, [cx, cy]);
+    if (!at) return;
+    (curLayout().pins[drag.node] ||= {})[drag.pin] = at;
+    const { node, pin } = drag;
+    const mine = portLinks(CC(), curLayout(), S.view).filter((l) => [l.a, l.b].some((e) => e.node === node && e.pin === pin));
+    S.guides = alignedGuides(mine, new Set([node]));
     render();
     return;
   }
@@ -340,11 +363,9 @@ function onPointerMove(ev: PointerEvent): void {
     return;
   }
   if (drag.type === "node") {
-    const L = curLayout().pos;
-    if (drag.group) for (const g of drag.group) L[g.key] = [snap(g.p[0] + dx / S.tf.s), snap(g.p[1] + dy / S.tf.s)];
-    else L[drag.key] = [snap(drag.ox + dx / S.tf.s), snap(drag.oy + dy / S.tf.s)];
+    moveNodes(drag.group ?? [{ key: drag.key, p: [drag.ox, drag.oy] }], dx / S.tf.s, dy / S.tf.s);
     if (drag.bends) {
-      const g = drag.group?.[0], p = g && L[g.key];
+      const g = drag.group?.[0], p = g && curLayout().pos[g.key];
       if (g && p) Object.assign((curLayout().bends ||= {}), shiftBends(drag.bends, [p[0] - g.p[0], p[1] - g.p[1]]));
     }
     render();
@@ -364,6 +385,7 @@ function onPointerMove(ev: PointerEvent): void {
  */
 function onPointerUp(ev: PointerEvent): void {
   ptrs.delete(ev.pointerId);
+  S.guides = [];
   if (pinch) {
     if (ptrs.size < 2) pinch = null;
     drag = null;

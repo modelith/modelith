@@ -8,9 +8,9 @@
         "TempSensor": {"port:tempIn":["r",0.5],"port:tempOut":["l",0.5]},
         "WaterVessel": {"port:heatIn":["l",0.5],"port:tempOut":["b",0.5]}
       },
-      "ControlPanel": [0,40],
+      "ControlPanel": [0,53.5],
       "HeatBalance": [940,440],
-      "Heater": [620,40],
+      "Heater": [620,53.5],
       "HeaterController": [300,40],
       "OnOffLaw": [300,440],
       "TempSensor": [620,260],

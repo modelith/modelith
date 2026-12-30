@@ -9,7 +9,7 @@ import { local, placeUsageAt, fit, toCanvas } from "./canvas";
 import { $, closest, esc } from "./dom";
 import type { Pin } from "../render/geometry";
 import { act, renderInspector, startRename } from "./inspector";
-import { alignSel, deleteSel, MSGOPS, OPS, PHASEOPS, setPhaseSel, setSelection, toggleSel } from "./ops";
+import { alignSel, alignSelPorts, canAlignPorts, deleteSel, MSGOPS, OPS, PHASEOPS, setPhaseSel, setSelection, toggleSel } from "./ops";
 import { openEntry, openTarget, PALETTE, placeTool, selectEntry, setTab } from "./panels";
 import { DIR_LABEL, PINOPS, pinsFor } from "./pins";
 import { highlight, render, scrollEditorTo } from "./render";
@@ -113,6 +113,7 @@ function itemsForNode(n: ModelNode): CtxItem[] {
       { label: t("app-inspect-menu-align-hspace"), act: () => alignSel("hspace") },
       { label: t("app-inspect-menu-align-vspace"), act: () => alignSel("vspace") },
     );
+    if (canAlignPorts()) items.push({ label: t("app-inspect-menu-align-ports"), act: alignSelPorts });
     if (phases) {
       items.push({ sep: true }, { head: t("app-inspect-menu-phase-multi") });
       for (const p of phases) items.push({ label: phaseLabel(p), act: () => setPhaseSel(p) });

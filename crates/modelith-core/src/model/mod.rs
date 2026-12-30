@@ -451,6 +451,7 @@ pub fn build_whole(p: &ParseResult) -> Model {
     b.nodes();
     b.ports();
     b.usages();
+    b.nested_requirements();
     b.relations();
     b.specializations();
     b.edge_ids();
@@ -799,7 +800,8 @@ impl<'a> Builder<'a> {
         });
     }
 
-    /// 図に描く要素（定義と、package の直下の部品・要求）。
+    /// 図に描く要素（定義と、package の直下の部品・要求・入れ子の要求）。
+    /// 入れ子の要求は、前からある要素のキー（配置を覚えるのに使う）を変えないよう、ほかの要素の後に足す。
     fn nodes(&mut self) {
         let mut keys = HashSet::new();
         let entries = self.entries;
@@ -811,33 +813,118 @@ impl<'a> Builder<'a> {
             let def = e.is_def && !UNDRAWN_DEF_KINDS.contains(&e.kind.as_str());
             let top = TOP_USAGE_KINDS.contains(&e.kind.as_str())
                 && e.pe.is_some_and(|pe| self.entries[pe].kind == "package");
-            if !(def || top) {
+            if def || top {
+                self.add_node(i, &mut keys);
+            }
+        }
+        for i in 0..entries.len() {
+            if self.is_nested_requirement(i) {
+                self.add_node(i, &mut keys);
+            }
+        }
+    }
+
+    /// 宣言を図の要素にする（モデルの `nodes` と `node_of` を書き換える）。
+    /// キーは名前。同じキーがあれば `名前@持ち主`、それもあれば `名前@持ち主#2` から番号を付ける。
+    ///
+    /// # 引数
+    ///
+    /// - `i`：宣言の番号
+    /// - `keys`：使ったキー（足したキーを加える）
+    fn add_node(&mut self, i: usize, keys: &mut HashSet<String>) {
+        let e = &self.entries[i];
+        let mut key = e.name.clone();
+        if keys.contains(&key) {
+            let owner = e.pe.map_or("", |pe| self.entries[pe].name.as_str());
+            let base = format!("{}@{owner}", e.name);
+            key = base.clone();
+            let mut n = 2;
+            while keys.contains(&key) {
+                key = format!("{base}#{n}");
+                n += 1;
+            }
+        }
+        keys.insert(key.clone());
+        self.node_of.insert(i, self.model.nodes.len());
+        self.model.nodes.push(Node {
+            key,
+            name: e.name.clone(),
+            short: e.short.clone(),
+            kind: e.kind.clone(),
+            is_def: e.is_def,
+            entry: i,
+            fam: family(&e.kind),
+            trans: Vec::new(),
+            ports: Vec::new(),
+            phase: None,
+            phase_own: false,
+            file: Some(merge::file_of(e.start)).filter(|&f| f > 0),
+        });
+    }
+
+    /// 要求の中に入れ子にした、図の要素にする要求の使用か（#463）。
+    /// 型の定義がモデルにあるもの（`requirement k1 : R1;`）は、持ち主から型の定義への線で描くので含めない。
+    /// 相手の名前を借りた宣言（`requirement :>> r;`）も含めない。
+    ///
+    /// # 引数
+    ///
+    /// - `i`：宣言の番号
+    ///
+    /// # 戻り値
+    ///
+    /// 名前があり、外側へたどって要求だけを通り、図の要素（要求定義か package の直下の要求）に着くなら true。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "package P { requirement def R; requirement a { requirement b; requirement c : R; } part def H { requirement d; } }" のとき
+    /// is_nested_requirement(b の番号) → true
+    /// is_nested_requirement(a の番号) → false   // package の直下
+    /// is_nested_requirement(c の番号) → false   // 型の定義 R で描く
+    /// is_nested_requirement(d の番号) → false   // 部品の中
+    /// ```
+    fn is_nested_requirement(&self, i: usize) -> bool {
+        let e = self.e(i);
+        if e.kind != "requirement"
+            || e.name.is_empty()
+            || e.borrowed_name
+            || self.node_of.contains_key(&i)
+            || self.type_scope(i).is_some()
+        {
+            return false;
+        }
+        let mut owner = e.pe;
+        while let Some(x) = owner {
+            let kind = self.e(x).kind.as_str();
+            if !matches!(kind, "requirement" | "requirement def") {
+                return false;
+            }
+            if self.node_of.contains_key(&x) {
+                return true;
+            }
+            owner = self.e(x).pe;
+        }
+        false
+    }
+
+    /// 入れ子の要求に、持ち主の要求からの線（comp、8.2.3 の composite-feature-membership）を引く（モデルの `edges` を書き換える。#463）。
+    /// 持ち主が図の要素でなければ、いちばん近い外側の図の要素から引く。線の範囲は、入れ子の要求の宣言。
+    fn nested_requirements(&mut self) {
+        for i in 0..self.entries.len() {
+            let e = self.e(i);
+            // package の直下の要素の持ち主（package）は図の要素ではないので、線にならない
+            let (Some(&to), Some(from)) = (self.node_of.get(&i), self.node_ancestor(e.pe)) else {
+                continue;
+            };
+            if e.is_def || e.kind != "requirement" {
                 continue;
             }
-            let mut key = e.name.clone();
-            if keys.contains(&key) {
-                key = format!(
-                    "{}@{}",
-                    e.name,
-                    e.pe.map_or("", |pe| self.entries[pe].name.as_str())
-                );
-            }
-            keys.insert(key.clone());
-            self.node_of.insert(i, self.model.nodes.len());
-            self.model.nodes.push(Node {
-                key,
-                name: e.name.clone(),
-                short: e.short.clone(),
-                kind: e.kind.clone(),
-                is_def: e.is_def,
-                entry: i,
-                fam: family(&e.kind),
-                trans: Vec::new(),
-                ports: Vec::new(),
-                phase: None,
-                phase_own: false,
-                file: Some(merge::file_of(e.start)).filter(|&f| f > 0),
-            });
+            let src = Span {
+                start: e.start,
+                end: e.end,
+            };
+            let ed = self.add_edge("comp", from, to, String::new(), src);
+            self.model.edges[ed].end_label = end_label(e);
         }
     }
 

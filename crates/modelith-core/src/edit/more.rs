@@ -832,7 +832,7 @@ impl Doc<'_> {
     }
 
     /// 宣言 `from` の中（またはそこ）から要素 `i` を指すときに、テキストに書く名前（#232）。
-    /// 同じ一番外の package の中なら名前だけ、別の package（ほかのファイルの package を含む）なら修飾名にする。
+    /// 同じ一番外の package の中なら名前だけ（持ち主の外から指す入れ子の要求は修飾名）、別の package（ほかのファイルの package を含む）なら修飾名にする。
     /// 修飾名は `import` が無くても解決できる（ADR-0021）。
     ///
     /// # 引数
@@ -853,11 +853,39 @@ impl Doc<'_> {
     /// ```
     pub(super) fn ref_text(&self, i: usize, from: usize) -> String {
         let (to, at) = (self.name_path(i), self.name_path(from));
-        if to.first() == at.first() || self.imported_into(i, from) {
+        // 入れ子の要求は、持ち主の外からは名前だけでは見えない（KerML の名前の解決。#463）
+        let nested = self.e(i).kind == "requirement"
+            && self.e(i).pe.is_some_and(|p| {
+                self.e(p).kind.starts_with("requirement") && !self.encloses(p, from)
+            });
+        if !nested && to.first() == at.first() || self.imported_into(i, from) {
             sysml_name(&self.e(i).name)
         } else {
             self.qualified_name(i)
         }
+    }
+
+    /// 宣言 `outer` が、宣言 `i` そのものか、それを囲む宣言か。
+    ///
+    /// # 引数
+    ///
+    /// - `outer`：外側かを調べる宣言の番号
+    /// - `i`：中の宣言の番号
+    ///
+    /// # 戻り値
+    ///
+    /// `i` から外へたどって `outer` に着けば true。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "package P { requirement a { requirement b; } part c; }" のとき
+    /// encloses(a の番号, b の番号) → true
+    /// encloses(a の番号, a の番号) → true
+    /// encloses(a の番号, c の番号) → false
+    /// ```
+    fn encloses(&self, outer: usize, i: usize) -> bool {
+        std::iter::successors(Some(i), |&x| self.e(x).pe).any(|x| x == outer)
     }
 
     /// 要素 `i` が、`from` を囲む名前空間の `import` で名前だけで見えるか（`import Parts::*;`・`import Parts::Bus;`。#232）。

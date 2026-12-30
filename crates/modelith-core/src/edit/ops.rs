@@ -1739,6 +1739,19 @@ impl Doc<'_> {
 /// ```
 fn delete_edge(d: &Doc<'_>, id: &str, ctx: Option<&str>) -> Result<Change, Refusal> {
     let src = d.edge(id, ctx)?.src;
+    // 持ち主から入れ子の要求への線は、要求の宣言そのものを指す。要素の削除と同じく、その要求を指す関係も一緒に消す（#463）
+    let nested =
+        d.m.edges
+            .iter()
+            .find(|e| e.id == id && e.kind == "comp")
+            .and_then(|e| {
+                d.m.nodes
+                    .iter()
+                    .find(|n| n.key == e.to && d.e(n.entry).start == src.start)
+            });
+    if let Some(n) = nested.filter(|_| ctx.is_none()) {
+        return delete(d, std::slice::from_ref(&n.key), None);
+    }
     let (text, at) = remove_range(d.text, d.b(src.start), d.b(src.end));
     Ok(Change {
         text,

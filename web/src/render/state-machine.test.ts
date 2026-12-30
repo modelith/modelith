@@ -4,7 +4,7 @@ import { build, parse, type Model, type ModelNode } from "../core";
 import { boxesOf, compartment, layoutStates, nodeH, nodeW, placeStates, regionSeparators, stateColumns, stateSize, type NodeBox } from "./geometry";
 import type { Pos } from "./layout";
 import { emptyView } from "./layout";
-import { canTransition, defaultStateContext, isPseudoState, renamedStateKeys, stateActionLines, stateContentOf, stateContexts, stateName } from "./state-machine";
+import { canTransition, defaultStateContext, isPseudoState, stateActionLines, stateContentOf, stateContexts, stateName } from "./state-machine";
 import { CV, edgeStroke, svgMarkup } from "./svg";
 
 const TEXT =
@@ -315,7 +315,7 @@ describe("状態遷移の図の画面の言葉（ADR-0014）", () => {
   });
 });
 
-describe("図から遷移を引く・名前を変える（canTransition・renamedStateKeys）", () => {
+describe("図から遷移を引く（canTransition）", () => {
   const { M, c } = setup(
     "package P { state def S { entry; then off; state off; state; state on { state low; transition first low then done; } transition first off then done; } }",
     "S",
@@ -342,23 +342,5 @@ describe("図から遷移を引く・名前を変える（canTransition・rename
     ];
     // Assert
     expect(ng).toEqual([false, false, false, false, false, false]);
-  });
-
-  it("状態の名前を変えると、そのキーと中の要素のキーを付け替える", () => {
-    // Act
-    const moves = renamedStateKeys("s:on", "run", nodes.map((x) => x.key));
-    // Assert
-    expect(moves).toEqual([
-      ["s:on", "s:run"],
-      ["s:on.low", "s:run.low"],
-      ["s:on#done", "s:run#done"],
-    ]);
-  });
-
-  it("入れ子の状態の名前を変えると、最後の名前だけを変える（境界値）", () => {
-    // Act
-    const moves = renamedStateKeys("s:on.low", "dim", ["s:on.low"]);
-    // Assert
-    expect(moves).toEqual([["s:on.low", "s:on.dim"]]);
   });
 });

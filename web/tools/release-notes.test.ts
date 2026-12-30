@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { CHANGE_SECTIONS, compareVersions, FOOTER, isPatch, isPrerelease, isVersion, PATCH_SECTIONS, previousVersion, skeleton, TODO, validate, versionProblems } from "./release-notes";
+import {
+  BILINGUAL_FROM,
+  CHANGE_SECTIONS,
+  CHANGE_SECTIONS_EN,
+  compareVersions,
+  FOOTER,
+  FOOTER_EN,
+  isBilingual,
+  isPatch,
+  isPrerelease,
+  isVersion,
+  PATCH_SECTIONS,
+  previousVersion,
+  SEPARATOR,
+  skeleton,
+  TODO,
+  validate,
+  versionProblems,
+} from "./release-notes";
 
-/** 形の正しいノート。 */
+/** 形の正しいノート（日本語だけで出していた版）。 */
 const good = (version = "0.1.0-alpha.4", upgrade = "") =>
   `# Modelith ${version}\n\n要約です。\n\n## 新しい機能\n\n- 枠：枠で描けます\n\n## 不具合の修正\n\n- 名前：正しく変わるようになりました\n\n${upgrade}${FOOTER}`;
+
+/** 形の正しい、英語と日本語を並べたノート。 */
+const bilingual = (version = "0.3.0", en = "## Bug fixes\n\n- Names: renaming works again\n\n", ja = "## 不具合の修正\n\n- 名前：正しく変わるようになりました\n\n") =>
+  `# Modelith ${version}\n\nSummary.\n\n${en}${FOOTER_EN}\n${SEPARATOR}\n\n要約です。\n\n${ja}${FOOTER}`;
 
 describe("skeleton", () => {
   it("前の版があれば「をお使いの方へ」の節を入れ、決まった部分を最後に付ける", () => {
@@ -102,7 +124,7 @@ describe("パッチ（ADR-0030）", () => {
 
   it("MINOR の正式版（PATCH が 0）は新しい機能を書いてよい（境界値）", () => {
     // Act・Assert
-    expect(validate("0.3.0", good("0.3.0"))).toEqual([]);
+    expect(validate("0.3.0", bilingual("0.3.0", "## New features\n\n- Frames: you can draw them\n\n", "## 新しい機能\n\n- 枠：描けます\n\n"))).toEqual([]);
   });
 
   it.each([
@@ -161,5 +183,90 @@ describe("版", () => {
     // Act・Assert
     expect(previousVersion("0.1.0-alpha.4", ["0.1.0-alpha.2", "0.1.0-alpha.3", "0.1.0-beta.1"])).toBe("0.1.0-alpha.3");
     expect(previousVersion("0.1.0-alpha.1", ["0.1.0-alpha.2"])).toBeUndefined();
+  });
+});
+
+describe("英語と日本語のノート（ADR-0027）", () => {
+  it.each([
+    ["0.3.0-rc.1", false],
+    [BILINGUAL_FROM, true],
+    ["0.3.0", true],
+    ["0.4.0-alpha.1", true],
+  ])("isBilingual(%s) = %s（境界値）", (v, expected) => {
+    expect(isBilingual(v)).toBe(expected);
+  });
+
+  it("ひな形は、英語の部分・「---」の行・日本語の部分の順に、同じ節を並べる", () => {
+    // Act
+    const s = skeleton("0.3.0", "0.3.0-rc.2");
+    // Assert
+    const [en = "", ja = ""] = s.split(`\n${SEPARATOR}\n`);
+    for (const h of CHANGE_SECTIONS_EN) expect(en).toContain(`${h}\n`);
+    for (const h of CHANGE_SECTIONS) expect(ja).toContain(`${h}\n`);
+    expect(en).toContain("## For users of 0.3.0-rc.2");
+    expect(ja).toContain("## 0.3.0-rc.2 をお使いの方へ");
+    expect(en.endsWith(FOOTER_EN)).toBe(true);
+    expect(s.endsWith(FOOTER)).toBe(true);
+    expect(validate("0.3.0", s)).toEqual([`埋めていない箇所「${TODO}」が残っています`]);
+  });
+
+  it("パッチのひな形は、どちらの言語も不具合の修正とその他だけ", () => {
+    // Act
+    const s = skeleton("0.3.1", "0.3.0");
+    // Assert
+    expect(s).not.toContain("## New features");
+    expect(s).not.toContain("## 新しい機能");
+    expect(s).toContain("## Bug fixes");
+  });
+
+  it("形の正しいノートは問題が無い（前の版の節あり・CRLF）", () => {
+    // Arrange
+    const withUpgrade = bilingual(
+      "0.3.0",
+      "## Bug fixes\n\n- Names: renaming works again\n\n## For users of 0.3.0-rc.2\n\n- Files open as before\n\n",
+      "## 不具合の修正\n\n- 名前：正しく変わるようになりました\n\n## 0.3.0-rc.2 をお使いの方へ\n\n- そのまま開けます\n\n",
+    );
+    // Act・Assert
+    expect(validate("0.3.0", bilingual())).toEqual([]);
+    expect(validate("0.3.0", withUpgrade)).toEqual([]);
+    expect(validate("0.3.0", bilingual().replace(/\n/g, "\r\n"))).toEqual([]);
+  });
+
+  it("日本語だけのノートは、境目が無いとして落ちる（異常系）", () => {
+    // Act・Assert
+    expect(validate("0.3.0", good("0.3.0"))).toEqual(["英語の部分と日本語の部分の間に「---」の行を置いてください（英語を先に）"]);
+  });
+
+  it("英語の部分の誤りは「英語の部分：」を付けて知らせる（異常系）", () => {
+    // Arrange
+    const text = bilingual("0.3.0", "## 改善\n\n- a\n\n").replace("Summary.\n\n", "");
+    // Act
+    const problems = validate("0.3.0", text);
+    // Assert
+    expect(problems).toEqual([
+      "英語の部分：1 行目の後に、この版の要約を 1 段落で書いてください",
+      "英語の部分：決まっていない節があります：## 改善（使えるのは「## New features」「## Improvements」「## Bug fixes」「## Other」と「## For users of <前の版>」）",
+      "英語の部分：要約の次に、変更の節（「## New features」「## Improvements」「## Bug fixes」「## Other」のどれか）を 1 つ以上書いてください",
+      "英語と日本語で変更の節がそろっていません（英語：無し、日本語：## 不具合の修正）",
+    ]);
+  });
+
+  it("英語の決まった部分を変えれば落ちる（異常系）", () => {
+    // Act
+    const problems = validate("0.3.0", bilingual().replace("no warranty", "a warranty"));
+    // Assert
+    expect(problems).toEqual(["英語の部分：最後は決まった部分（Notes・Trademarks・License）をそのまま付けてください（release-notes-cli.ts new で入ります）"]);
+  });
+
+  it("片方だけに足した項目を知らせる（異常系）", () => {
+    // Arrange
+    const text = bilingual("0.3.0", undefined, "## 不具合の修正\n\n- 名前：直りました\n- 色：直りました\n\n");
+    // Act・Assert
+    expect(validate("0.3.0", text)).toEqual(["「## Bug fixes」と「## 不具合の修正」の項目の数が違います（英語 1、日本語 2）"]);
+  });
+
+  it("前の版（BILINGUAL_FROM より前）の日本語だけのノートは、そのまま通る（境界値）", () => {
+    // Act・Assert
+    expect(validate("0.3.0-rc.1", good("0.3.0-rc.1"))).toEqual([]);
   });
 });

@@ -156,12 +156,15 @@ npm のコマンドは 11.15.0 以上を使う（`npm install -g npm@latest`）�
 ## リリースノート
 
 版ごとに `docs/releases/v<版>.md` に置き、GitHub のリリースの本文にそのまま使う。読み手は利用者で、形は決めてある。
+0.3.0-rc.2 からは、英語の部分を先に、`---` の行を挟んで日本語の部分を置く（ADR-0027。PR の本文と同じ順）。どちらの部分も下の 2〜5 を持ち、同じ節に同じ数の項目を並べる。それより前の版は日本語だけ。
 
-1. `# Modelith <版>`
+1. `# Modelith <版>`（先頭に 1 つ）
 2. この版で何が変わったかの要約（1 段落）
 3. 変更の種類ごとの節（この順に 1 つ以上）：`## 新しい機能`・`## 改善`・`## 不具合の修正`・`## その他`。それぞれ「- 項目の名前：何がどう変わったか」の箇条書き
 4. `## <前の版> をお使いの方へ`（任意）：保存形式の変更など、前の版から移る人への注意
-5. ご注意・商標・ライセンス（決まった部分。`web/tools/release-notes.ts` の `FOOTER`）
+5. ご注意・商標・ライセンス（決まった部分。`web/tools/release-notes.ts` の `FOOTER`、英語は `FOOTER_EN`）
+
+英語の部分の見出しは `## New features`・`## Improvements`・`## Bug fixes`・`## Other`・`## For users of <前の版>` で、決まった部分は Notes・Trademarks・License。マニュアルのサイトには、日本語の部分だけを写す（modelith.github.io の `scripts/import-release-notes.mjs`）。
 
 形は `scripts/check.sh` が検査する（`release-notes-cli.ts check`）。パッチ（`X.Y.Z` で Z ≥ 1）は、段階を付けた版と、「新しい機能」「改善」の節を検査で落とす（ADR-0030）。`release-prepare.sh` も、段階を付けたパッチの版では止まる。書き方の細則は [release スキル](../../.claude/skills/release/SKILL.md)。
 公開済みの版の本文を直すときは、ファイルを直す PR をマージしてから「Release draft」を版を渡して手で起動する（本文だけを差し替える）。

@@ -199,7 +199,7 @@ test.describe("トレースの抜けの案内（F-TRACE-2）", () => {
   const guide = (page: import("@playwright/test").Page) => page.locator("#insp .gapguide");
 
   /**
-   * 要素の箱の中心と、図のうちインスペクタと全体図に隠れていない所の中央とのずれ（px）。
+   * 要素の箱の中心と、図のうちインスペクタとミニマップに隠れていない所の中央とのずれ（px）。
    * 箱がその所からはみ出していれば Infinity。
    */
   async function offCenter(page: import("@playwright/test").Page, key: string): Promise<number> {
@@ -726,7 +726,7 @@ test.describe("アクティビティ図（ActionFlowView、F-VIEW-7、8.2.3.17�
     await row.hover();
     await row.locator('[title="アクティビティ図で開く"]').click();
     // Assert
-    await expect(page.locator('.tab[aria-selected="true"]')).toHaveText(/act Boil/);
+    await expect(page.locator('.tab[aria-selected="true"]')).toHaveText(/アクティビティ図：Boil/);
     await expect.poll(() => nodeKeys(page)).toContain("a:notify");
   });
 
@@ -870,7 +870,7 @@ test.describe("アクティビティ図（ActionFlowView、F-VIEW-7、8.2.3.17�
   });
 
   test("F-VIEW-7: 2 つのアクションの間に線を引くと、順序（first … then）をテキストに書く", async ({ page }) => {
-    // Arrange（開いたときは文字が読める大きさで上から見せるので、「全体」で図全体を表示してから線を引く）
+    // Arrange（開いたときは文字が読める大きさで上から見せるので、「全体を表示」で図全体を表示してから線を引く）
     await openFlow(page);
     await page.locator("#zFit").click();
     await page.locator('#gNodes [data-key="a:warmCup"]').click();
@@ -997,7 +997,7 @@ test.describe("状態遷移図（StateTransitionView、F-VIEW-7、8.2.3.18）", 
     await row.hover();
     await row.locator('[title="状態遷移図で開く"]').click();
     // Assert
-    await expect(page.locator('.tab[aria-selected="true"]')).toHaveText(/stm KettleStates/);
+    await expect(page.locator('.tab[aria-selected="true"]')).toHaveText(/状態遷移図：KettleStates/);
     await expect.poll(async () => (await nodeKeys(page)).sort()).toEqual(["s:#start", "s:fault", "s:heating", "s:idle", "s:keepWarm"]);
     await page.locator(".tabadd summary").click();
     await expect(page.locator(".tabadd [data-open]")).toHaveCount(8);

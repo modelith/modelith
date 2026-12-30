@@ -1,5 +1,6 @@
 // 図の上のポインタ操作（選択・移動・線を引く・範囲選択・パン・ピンチ）と表示範囲の調整。
 
+import { guideStep } from "./guide";
 import { $, closest } from "./dom";
 import { fitScale } from "./fit-scale";
 import { boxesOf, nearestBorder, pinPoint, W } from "../render/geometry";
@@ -487,6 +488,7 @@ function tap(d: Drag): void {
   clearSel();
   if (d.type === "life" || d.type === "node") {
     S.sel = d.key;
+    guideStep("select");
     S.selSet = new Set([d.key]);
     const n = nodeByKey(d.key);
     if (n) scrollEditorTo(n.entry.start);
@@ -522,7 +524,7 @@ const READABLE_VIEWS = ["afv", "stm", "seq"];
  * ビュー全体（要素と package の枠）が収まるように、表示の移動と拡大率を決める（F-VIEW-4）。拡大率は 1.1 まで。
  * 要素が無いか配置が無ければ、拡大率 1 で左上から少し離して表示する。
  * `readable` のとき（タブを開いたとき）、アクションの流れの図・状態遷移の図・シーケンス図は、少し縮めれば（0.7 まで）収まるなら収め、
- * それでも収まらない大きな図は、拡大率 0.8 で左上から表示する（全体は「全体」のボタンで見られる）。
+ * それでも収まらない大きな図は、拡大率 0.8 で左上から表示する（全体は「全体を表示」のボタンで見られる）。
  *
  * @param opts readable：文字が読める大きさを保つ（タブを開いたとき）
  */

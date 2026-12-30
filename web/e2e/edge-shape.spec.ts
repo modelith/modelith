@@ -94,6 +94,26 @@ test("F-VIEW-16: 選んでいない線をつかんで動かすと、その区間
   expect(await corners(page)).toEqual(before);
 });
 
+test("F-VIEW-16: 線を選んで動かしても、線の太さ・色・端の記号は変えず、後ろの帯で選んだことを示す", async ({ page }) => {
+  // Arrange（ほかの要素を選んで線の選択を外したときの見た目を、完成時の見た目とする）
+  await selectEdge(page);
+  const look = () => page.locator(`${EDGE} path.line`).evaluate((el) => {
+    const s = getComputedStyle(el);
+    return [s.stroke, s.strokeWidth, s.markerStart, s.markerEnd];
+  });
+  await page.locator('#gNodes .node[data-key="Car"]').click();
+  await expect(page.locator(`${EDGE} path.halo`)).toHaveCount(0);
+  const finished = await look();
+  // Act
+  await page.locator(`${EDGE} path.hit`).click({ force: true });
+  await dragBy(page, '#gNodes .node[data-key="Vehicle"]', 150, -220);
+  await dragBy(page, ".eh.mid.h", 0, -60);
+  // Assert（帯は、動かした後の線と同じ形）
+  expect(await look()).toEqual(finished);
+  const d = await page.locator(`${EDGE} path.line`).getAttribute("d");
+  await expect(page.locator(`${EDGE} path.halo`)).toHaveAttribute("d", d ?? "");
+});
+
 test("F-VIEW-16: 形を調整した線は、要素を動かしても出っ張らずにつながり、曲がり角をダブルクリックすると折れが減る", async ({ page }) => {
   // Arrange
   await selectEdge(page);

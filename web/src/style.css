@@ -186,7 +186,7 @@ svg#canvas{position:absolute;inset:0;width:100%;height:100%;user-select:none;-we
 .eh.mid.h{cursor:ns-resize}
 .eh.mid.v{cursor:ew-resize}
 .eh.end{cursor:crosshair}
-.edge.sel path.line{stroke:var(--sel)!important;stroke-width:2.4}
+.edge .halo{stroke:var(--sel);stroke-opacity:.3;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;fill:none;pointer-events:none}
 .zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px;z-index:5}
 .zoom button{width:34px;height:34px;padding:0;font-size:16px;display:flex;align-items:center;justify-content:center}
 .zoom .icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}

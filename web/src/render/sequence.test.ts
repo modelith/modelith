@@ -88,6 +88,18 @@ describe("seqMarkup・seqGeom（シーケンス図の記法、8.2.3.9）", () =>
     expect(s).toContain(">1. m1 : Go</text>");
   });
 
+  it.each([["msg|1|m2"], ["succession|e:a.e2|e:b.r2|s#1"]])("選んだ線（%s）は、線と名前を変えずに、後ろに帯を足すだけにする（F-VIEW-16）", (id) => {
+    // Arrange
+    const { M, c } = setup(TEXT, "S");
+    const content = { ...seqContentOf(M, c), seq: true, ctx: c };
+    const plain = seqMarkup(CV, content).s;
+    // Act
+    const { s } = seqMarkup(CV, content, { selEdge: id });
+    // Assert
+    expect(s).toContain(`<g class="edge sel" data-edge="${id}"><path class="halo"`);
+    expect(s.replace(/<path class="halo"[^>]*\/>/, "").replace('class="edge sel"', 'class="edge"')).toBe(plain);
+  });
+
   it("イベントの無いメッセージの端は、これまでどおりライフラインの線まで引く（境界値）", () => {
     // Arrange
     const { M, c } = setup("package P { occurrence def S { part a; part b; message m from a to b; } }", "S");

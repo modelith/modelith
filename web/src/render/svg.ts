@@ -248,8 +248,11 @@ export function svgMarkup(C: ColorFn, content: ViewContent, L: ViewLayout, opts:
   }
   let ns = "", ps = "";
   for (const [, b] of box) if (!b.holds) ns += nodeMarkup(C, b, opts, F, MONO);
-  // ポートの名前は、先に置いた名前と重なるなら記号の下へずらす（向かい合うポートの名前が重ならないように）
-  const labels: Box[] = [];
+  // ポートの名前は、線の名前と、先に置いたポートの名前を避けて書く（F-VIEW-3）
+  const labels: Box[] = edges.flatMap((e) => {
+    const lab = routes.get(e.id)?.lab;
+    return e.label && lab ? [edgeLabelBox(lab, shownEdgeLabel(e))] : [];
+  });
   for (const [, b] of box) ps += pinsMarkup(C, b, opts, MONO, labels);
   // 選んだ線には、形を調整するつまみを要素の上に描く（F-VIEW-16）
   const selRoute = opts.interactive && opts.selEdge ? routes.get(opts.selEdge) : undefined;
@@ -634,23 +637,38 @@ const PORT_LABEL_H = 11;
 export const portLabelWidth = (name: string): number => Math.max(textWidth(name) * (9.5 / 11), [...name].length * 5.7);
 
 /**
- * ポートの名前を書く高さを決め、置いた場所を覚える。いつもの高さが、先に置いた名前と重なるなら、代わりの高さにする。
- * 代わりの高さも重なるとき、代わりが無いときは、いつもの高さのままにする。
+ * 線の名前（10.5px の文字）が占める矩形の見積もり。ポートの名前がここを避ける。
+ *
+ * @param lab 名前の位置（y は文字の基線）と揃え
+ * @param text 画面に出す名前
+ * @returns 名前の矩形
+ * @example
+ * edgeLabelBox({ x: 50, y: 13, a: "start" }, "Heat")  // → { x: 50, y: 3, w: 名前の幅, h: 12 }
+ * edgeLabelBox({ x: 50, y: 13, a: "middle" }, "")     // → { x: 50, y: 3, w: 0, h: 12 }（境界）
+ */
+export function edgeLabelBox(lab: Route["lab"], text: string): Box {
+  const w = textWidth(text);
+  return { x: lab.a === "middle" ? lab.x - w / 2 : lab.x, y: lab.y - 10, w, h: 12 };
+}
+
+/**
+ * ポートの名前を書く高さを決め、置いた場所を覚える。いつもの高さが、先に置いた名前と重なるなら、代わりの高さのうち重ならない最初のものにする。
+ * 代わりの高さもすべて重なるとき、代わりが無いときは、いつもの高さのままにする。
  *
  * @param placed 先に置いた名前の矩形。決めた場所を、ここに足す
  * @param span 名前の左端と幅
  * @param y いつもの高さ（文字の基線）
- * @param other 代わりの高さ（文字の基線）。無ければ null
+ * @param others 代わりの高さ（文字の基線）。試す順
  * @returns 決めた高さ（文字の基線）
  * @example
- * portLabelY([], { x: 0, w: 40 }, 100, 127)                              // → 100（重ならない）
- * portLabelY([{ x: 30, y: 89, w: 40, h: 11 }], { x: 0, w: 40 }, 100, 127) // → 127（重なるので、代わりの高さ）
- * portLabelY([{ x: 30, y: 89, w: 40, h: 11 }], { x: 0, w: 40 }, 100, null) // → 100（代わりが無い）
+ * portLabelY([], { x: 0, w: 40 }, 100, [127])                              // → 100（重ならない）
+ * portLabelY([{ x: 30, y: 89, w: 40, h: 11 }], { x: 0, w: 40 }, 100, [127]) // → 127（重なるので、代わりの高さ）
+ * portLabelY([{ x: 30, y: 89, w: 40, h: 11 }], { x: 0, w: 40 }, 100, []) // → 100（代わりが無い）
  */
-export function portLabelY(placed: Box[], span: { x: number; w: number }, y: number, other: number | null): number {
+export function portLabelY(placed: Box[], span: { x: number; w: number }, y: number, others: readonly number[]): number {
   const rect = (base: number): Box => ({ x: span.x, y: base - PORT_LABEL_H, w: span.w, h: PORT_LABEL_H });
   const hits = (r: Box): boolean => placed.some((o) => r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h);
-  const chosen = hits(rect(y)) && other !== null && !hits(rect(other)) ? other : y;
+  const chosen = [y, ...others].find((base) => !hits(rect(base))) ?? y;
   placed.push(rect(chosen));
   return chosen;
 }
@@ -663,7 +681,7 @@ export function portLabelY(placed: Box[], span: { x: number; w: number }, y: num
  * @param b 要素の矩形と、その接続点
  * @param opts 描き方（選択中の接続点・操作できるか）
  * @param MONO ポートの名前のフォント
- * @param labels 先に置いたポートの名前の矩形。置いた名前を、ここに足す（重なる名前を、記号の下へずらすため）
+ * @param labels 線の名前と、先に置いたポートの名前の矩形。置いた名前を、ここに足す（重なる名前を、記号の下か、もう 1 段上へずらすため）
  * @returns `<g class="pin" data-node="キー" data-pin="ID">…</g>` を接続点の数だけつないだ文字列。接続点が無ければ空文字列
  * @example
  * // A の上の縁の中央に自由な接続点 a1 があるとき（操作できない図）
@@ -684,7 +702,7 @@ function pinsMarkup(C: ColorFn, b: NodeBox, opts: MarkupOpts, MONO: string, labe
       const anc = q.nx < 0 ? "end" : "start";
       const shown = shownName(p.port.name);
       const lxp = q.nx ? q.x + q.nx * 9 : q.x + 9;
-      const lyp = portLabelY(labels, { x: anc === "end" ? lxp - portLabelWidth(shown) : lxp, w: portLabelWidth(shown) }, q.nx ? q.y - 9 : q.ny > 0 ? q.y + 17 : q.y - 10, q.nx ? q.y + 18 : null);
+      const lyp = portLabelY(labels, { x: anc === "end" ? lxp - portLabelWidth(shown) : lxp, w: portLabelWidth(shown) }, q.nx ? q.y - 9 : q.ny > 0 ? q.y + 17 : q.y - 10, q.nx ? [q.y + 18, q.y - 20] : []);
       ps += `<text x="${lxp}" y="${lyp}" text-anchor="${anc}" font-size="9.5" fill="${C("ink2")}" stroke="${C("paper")}" stroke-width="3" paint-order="stroke" font-family="${MONO}">${esc(shown)}</text>`;
       if (opts.interactive) ps += `<rect x="${q.x - 11}" y="${q.y - 11}" width="22" height="22" fill="transparent"/>`;
     } else {

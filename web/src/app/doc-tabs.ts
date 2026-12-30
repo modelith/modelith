@@ -139,3 +139,19 @@ export function movedDocId(id: string, provider: string, from: string, to: strin
 export function nothingInFile(content: Pick<ViewContent, "nodes" | "empty" | "seq">, fileNodes: number): boolean {
   return !content.empty && !content.seq && content.nodes.length === 0 && fileNodes > 0;
 }
+
+/**
+ * まだ何も書いていないファイルの図に、始め方（要素を置くボタンなど）を案内するか（F-EDIT-14）。新しいファイルは「すべて」の図から始まるので、その図でだけ案内する。
+ *
+ * @param view 表示中のビューの ID
+ * @param content 表示中の図に描く中身
+ * @param fileNodes ファイルの要素の数
+ * @returns 案内するなら true
+ * @example
+ * emptyFile("all", { nodes: [] }, 0)   // → true
+ * emptyFile("all", { nodes: [] }, 1)   // → false（要素がある）
+ * emptyFile("trace", { nodes: [] }, 0) // → false（部品を置いても、この図には出ない）
+ */
+export function emptyFile(view: string, content: Pick<ViewContent, "nodes" | "empty">, fileNodes: number): boolean {
+  return view === "all" && !content.empty && content.nodes.length === 0 && fileNodes === 0;
+}

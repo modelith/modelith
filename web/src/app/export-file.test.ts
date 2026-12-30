@@ -131,7 +131,7 @@ describe("exportFileName（ファイル名と拡張子）", () => {
 
   it("表示中の図の名前も、パスの部分を除いて使う", () => {
     // Act
-    const name = exportFileName("", SVG, "ibd 給水/排水");
+    const name = exportFileName("", SVG, "内部ブロック図：給水/排水");
     // Assert
     expect(name).toBe("排水.svg");
   });

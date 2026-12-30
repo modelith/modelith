@@ -30,8 +30,8 @@ shell-text = テキスト
 shell-zoom-in = 拡大
 shell-zoom-out = 縮小
 shell-fit = 全体を表示
-shell-toggle-minimap-hint = 全体図（アウトライン）の表示を切り替える
-shell-minimap = 全体図
+shell-toggle-minimap-hint = ミニマップ（図の全体と、いま見ている範囲）の表示を切り替える
+shell-minimap = ミニマップ
 shell-edge-shape = 線の形
 shell-edge-ortho-hint = 図の線を、直角に折れる線で描く
 shell-edge-ortho = 直角
@@ -48,6 +48,7 @@ shell-menu-plugins = プラグイン
 shell-plugin-list-dots = プラグインの一覧…
 shell-menu-help = ヘルプ
 shell-help-manual = 使い方（マニュアル）
+shell-help-guide = 操作の案内
 shell-help-ai = AI と使う…
 shell-help-bug-report = 不具合を報告（GitHub）
 shell-help-feedback = 要望を送る（GitHub）
@@ -85,13 +86,20 @@ shell-palette = 要素パレット
 shell-new-diagram = 新しい図を作成
 shell-edge-toggle-hint = 線の描き方を切り替える
 shell-edge-toggle-ortho = 線：直角
-shell-fit-short = 全体
-shell-minimap-show = 全体図の表示
-shell-minimap-show-hint = 全体図（アウトライン）の表示
-shell-minimap-close = 全体図を閉じる
+shell-minimap-show = ミニマップの表示
+shell-minimap-show-hint = ミニマップ（図の全体と、いま見ている範囲）の表示
+shell-minimap-close = ミニマップを閉じる
 shell-close = 閉じる
 shell-resize-text = テキストの幅を変更
 shell-text-pane = SysML v2 テキスト
+shell-text-example =
+    ここに書くと、図に出ます。
+
+    例：
+    package '給水システム' {"{"}
+    {"    "}part def 'ポンプ';
+    {"    "}part def 'タンク';
+    {"}"}
 shell-edit-text-hint = テキストを編集できるようにする。もう一度押すと読み取り専用に戻す
 shell-edit-text = 編集
 shell-nodoc-title = 開いているファイルはありません

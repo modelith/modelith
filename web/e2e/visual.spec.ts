@@ -374,7 +374,7 @@ const scenes: Scene[] = [
       await page.waitForTimeout(400);
       await page.locator(".tabadd summary").click();
       await page.locator('[data-open-mv="lampStates"]').click();
-      // 開いたときは文字が読める大きさで左上から見せるので、「全体」で図全体を撮る
+      // 開いたときは文字が読める大きさで左上から見せるので、「全体を表示」で図全体を撮る
       await page.locator("#zFit").click();
       await expect(page.locator('#canvas [data-key="s:#done"]')).toBeVisible();
       return [page.locator("#wrap")];
@@ -431,6 +431,26 @@ const scenes: Scene[] = [
       // 未保存の印は、入力の反映の後に付く。開いているファイルとフォルダの一覧の両方に付いてから撮る
       await expect(page.locator(".treepane .dot")).toHaveCount(2);
       return [page.locator(".treepane")];
+    },
+  },
+  {
+    title: "F-GUIDE-1: 初めて使う人への操作の案内",
+    shot: "first-guide",
+    act: async (page) => {
+      await page.locator("#helpMenu > summary").click();
+      await page.locator("#btnGuide").click();
+      return [page.locator("#guide")];
+    },
+  },
+  {
+    title: "F-EDIT-14: まだ何も書いていないファイルの始め方",
+    shot: "empty-file",
+    act: async (page) => {
+      await page.locator("#fileMenu > summary").click();
+      await page.locator("#btnNew").click();
+      await expect(page.locator("#empty")).toBeVisible();
+      await page.mouse.move(0, 0);
+      return [page.locator("#main")];
     },
   },
   {

@@ -20,6 +20,7 @@ import { commitLayout, dismissToast, setText, settled, toast } from "./sync";
 import { CC, curLayout, nodeByKey, phaseLabel } from "./views";
 import type { Pos } from "../render/layout";
 import { isPackageName, packageNameFor } from "./new-package";
+import { guideStep } from "./guide";
 import { renamedMessage } from "./rename-text";
 import { t } from "../l10n";
 import { usage } from "./usage";
@@ -274,6 +275,7 @@ export const OPS = {
     setText(r.text, { changeAt: r.at, flash: r.flash });
     commitLayout();
     toast(renamedMessage(n.name, nn, before, r.text, others));
+    guideStep("rename");
     return true;
   },
 

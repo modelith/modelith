@@ -76,11 +76,25 @@ function silenceUsage(): void {
   }
 }
 
-export const test = base.extend<{ fsAccess: boolean; usageNotice: boolean }>({
+/**
+ * 初めて使う人への操作の案内（F-GUIDE-1）を、閉じた設定にしておく（まだ何も残っていないときだけ）。
+ * どのテストにも案内のカードが出ないようにする。案内を確かめるテストは、`firstGuide: true` でこれを外す。
+ */
+function silenceGuide(): void {
+  try {
+    if (localStorage.getItem("modelith-guide") === null) localStorage.setItem("modelith-guide", "closed");
+  } catch {
+    // プラグインのサンドボックスでは localStorage を使えない
+  }
+}
+
+export const test = base.extend<{ fsAccess: boolean; usageNotice: boolean; firstGuide: boolean }>({
   fsAccess: [true, { option: true }],
   usageNotice: [false, { option: true }],
-  page: async ({ page, fsAccess, usageNotice }, use) => {
+  firstGuide: [false, { option: true }],
+  page: async ({ page, fsAccess, usageNotice, firstGuide }, use) => {
     if (!usageNotice) await page.addInitScript(silenceUsage);
+    if (!firstGuide) await page.addInitScript(silenceGuide);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));
     // ファイルの選択の画面（filechooser）の横取りを、最初の読み込みより前に有効にしておく。

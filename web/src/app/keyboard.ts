@@ -212,3 +212,18 @@ export class FieldHistory {
     return next;
   }
 }
+
+/**
+ * 日本語などの入力の変換中のキーか。変換を確定する Enter や取り消す Esc で、入力欄を決めたり閉じたりしないために使う（Q-8）。
+ * Safari は変換を確定した後にキーの押下を送るので、isComposing だけでなく、変換中を表す keyCode（229）も見る。
+ *
+ * @param ev キーの押下
+ * @returns 変換中のキーなら true
+ * @example
+ * composing({ isComposing: true, keyCode: 13 })   // → true（変換を確定する Enter）
+ * composing({ isComposing: false, keyCode: 229 }) // → true（Safari）
+ * composing({ isComposing: false, keyCode: 13 })  // → false（ふつうの Enter）
+ */
+export function composing(ev: Pick<KeyboardEvent, "isComposing" | "keyCode">): boolean {
+  return ev.isComposing || ev.keyCode === 229;
+}

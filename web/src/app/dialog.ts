@@ -1,6 +1,7 @@
 // 選択肢を示して利用者に選ばせるダイアログ。結果は Promise で返す（Esc・枠外は null）。
 
 import { $, esc } from "./dom";
+import { composing } from "./keyboard";
 import { openModal } from "./modal";
 
 export interface Choice {
@@ -50,7 +51,7 @@ export interface AskResult {
  * ダイアログを出し、押されたボタンの id（と入力値）を返す。入力欄を出すときはそこに、無ければ
  * primary のボタン（無ければ最初のボタン）にフォーカスを置く。Esc・枠外のクリックでは null で閉じる。
  * 開いている間は背景を操作できず、Tab はダイアログの中で回り、閉じると開く前の要素へフォーカスを戻す（Q-8）。
- * 入力欄があるときの Enter は primary のボタンを押したことにする。
+ * 入力欄があるときの Enter は primary のボタンを押したことにする（ボタンの上と、日本語の変換中を除く）。
  *
  * @param title ダイアログの見出し
  * @param text 本文（HTML としてではなく文字として出す）
@@ -108,9 +109,14 @@ export function ask(title: string, text: string, choices: Choice[], input?: { va
       if (b) done({ id: b.dataset["id"] ?? "", value: value(), option: picked() });
     };
     box.onkeydown = (ev) => {
+      if (composing(ev)) return;
       if (ev.key === "Escape") done(null);
       const primary = choices.find((c) => c.kind === "primary");
-      if (ev.key === "Enter" && field && !field.hidden && primary) done({ id: primary.id, value: value(), option: picked() });
+      // ボタンの上の Enter は、そのボタンを押したことにする（「やめる」の上で決めてしまわない）
+      if (ev.key !== "Enter" || !field || field.hidden || !primary || ev.target instanceof HTMLButtonElement) return;
+      // 閉じると、開く前のボタンへフォーカスが戻る。同じ Enter でそのボタンをもう一度押さない
+      ev.preventDefault();
+      done({ id: primary.id, value: value(), option: picked() });
     };
   });
 }

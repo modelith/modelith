@@ -99,7 +99,8 @@ main[data-tree="off"] .treepane,main[data-tree="off"] #splitTree,main[data-text=
 .tab.mv span{font-style:italic}
 .tab .x{border:0;background:transparent;padding:0 4px;font-size:14px;line-height:1;color:var(--ink2);border-radius:4px}
 .tab .x:hover{background:var(--panel2);color:var(--ink)}
-.tabadd{margin:0 0 4px 4px}
+/* タブが並びきらないときも、図を開く「＋」が隠れないよう右端に留める */
+.tabadd{position:sticky;right:0;z-index:30;flex:none;margin:0;padding:0 0 4px 4px;background:var(--panel2)}
 .tabadd>summary{padding:3px 9px;font-size:14px;line-height:1}
 /* ＋メニューの項目の下の行（SysML v2 の標準ビュー）。ツールチップの出ない、ホバーの無い狭い画面でだけ見せる */
 .tabadd .vname small{display:none}
@@ -119,6 +120,7 @@ main[data-tree="off"] .treepane,main[data-tree="off"] #splitTree,main[data-text=
 .toolbar .subbar{border:0;background:transparent;padding:0}
 .toolbar>button{padding:4px 10px;font-size:12px}
 .canvaswrap.placing,.canvaswrap.placing svg{cursor:crosshair}
+.canvaswrap.placing .empty{display:none}
 .canvaswrap.panning,.canvaswrap.panning svg{cursor:grab}
 .canvaswrap.panning svg:active{cursor:grabbing}
 .canvaswrap.dropok{box-shadow:inset 0 0 0 2px var(--sel)}
@@ -185,7 +187,9 @@ svg#canvas{position:absolute;inset:0;width:100%;height:100%;user-select:none;-we
 .eh.end{cursor:crosshair}
 .edge.sel path.line{stroke:var(--sel)!important;stroke-width:2.4}
 .zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:4px;z-index:5}
-.zoom button{width:34px;height:34px;padding:0;font-size:16px}
+.zoom button{width:34px;height:34px;padding:0;font-size:16px;display:flex;align-items:center;justify-content:center}
+.zoom .icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.zoom button[aria-pressed="true"]{background:var(--selrange);border-color:var(--sel)}
 .inspector{position:absolute;left:12px;right:12px;bottom:12px;z-index:6;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;box-shadow:0 8px 28px rgba(0,0,0,.14);display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:760px}
 .inspector[hidden]{display:none}
 .inspector .what{flex:1 1 220px;min-width:0}
@@ -207,6 +211,9 @@ svg#canvas{position:absolute;inset:0;width:100%;height:100%;user-select:none;-we
 .toast.on{opacity:1}
 .empty{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);max-width:340px;text-align:center;color:var(--ink2);font-size:13px;line-height:1.7;pointer-events:none}
 .empty button{pointer-events:auto;margin-top:8px}
+.empty b{display:block;color:var(--ink);font-size:15px}
+.empty .acts{display:flex;flex-wrap:wrap;justify-content:center;gap:0 8px}
+.editor textarea::placeholder{color:var(--ink2);opacity:1}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
 .modal[hidden]{display:none}
 .modal .box{background:var(--panel);border-radius:10px;padding:14px;width:min(640px,100%);display:flex;flex-direction:column;gap:10px;max-height:90vh}
@@ -429,3 +436,26 @@ main[data-nodoc] .toast{z-index:30}
 .explorer .sec .fold:hover,.explorer .sec .fold:focus-visible{background:var(--panel2)}
 .menu .pop .recent{display:contents}
 .menu .pop button[hidden]{display:none}
+/* ---- 初めて使う人への操作の案内（F-GUIDE-1） ---- */
+.guide{flex:none;margin:8px;padding:10px 12px;border:1px solid var(--sel);border-radius:8px;background:var(--panel);font-size:12px;line-height:1.6}
+/* 空のファイルでは試す要素が無いので、図の上の始め方（F-EDIT-14）に任せる */
+.guide[hidden],main:has(#empty:not([hidden]) [data-start]) .guide{display:none}
+.guide .ghead{display:flex;align-items:center;justify-content:space-between;font-size:13px}
+.guide .ghead button{border:0;background:transparent;padding:0 5px;color:var(--ink2);font-size:14px;line-height:1.4}
+.guide p{margin:4px 0 8px;color:var(--ink2)}
+.guide ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.guide li{display:flex;gap:8px;color:var(--ink2)}
+.guide li.now{color:var(--ink);font-weight:500}
+.guide li small{display:block;font-size:11.5px;font-weight:400;color:var(--ink2)}
+.guide .gmark{flex:none;width:18px;height:18px;border:1px solid var(--rule);border-radius:50%;text-align:center;font-size:11px;line-height:16px}
+.guide li.now .gmark{background:var(--sel);border-color:var(--sel);color:var(--panel)}
+.guide li.done .gmark{color:var(--k-ver);border-color:var(--k-ver)}
+.guide .acts{display:flex;flex-wrap:wrap;gap:6px}
+.guide .acts button{padding:4px 10px;font-size:12px}
+@media (max-width:760px){
+  /* 狭い画面では図が隠れないよう、次に試す手順だけを出す */
+  .guide .gintro,.guide li:not(.now){display:none}
+  .guide ol{margin-top:4px}
+  /* 案内の分だけ図が低くなり、インスペクタを開くと置き場所が無くなるので、案内の間はミニマップを出さない */
+  .diagrampane:has(.guide:not([hidden])) .minimap{display:none}
+}

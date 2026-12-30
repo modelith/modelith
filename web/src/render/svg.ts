@@ -243,28 +243,28 @@ export function svgMarkup(C: ColorFn, content: ViewContent, L: ViewLayout, opts:
 }
 
 /**
- * 選んだ線の形を調整するつまみを SVG の文字列にする（F-VIEW-16）。両端は四角、曲がり角は丸、区間の中ほどは小さな丸（動かすと曲がり角を足す）。
+ * 選んだ線の形を調整するつまみを SVG の文字列にする（F-VIEW-16）。両端は四角、曲がり角は丸、区間の中央は小さな丸（動かすと区間を平行に動かす）。
  *
  * @param C 色の関数
  * @param id 線の ID
- * @param rt 線の経路（`via` と `pts` を使う）
+ * @param rt 線の経路（`pts` を使う）
  * @returns `<g class="ehandles">…</g>` の文字列
  * @example
  * edgeHandles(CV, "e1", { via: [[0, 0], [100, 50]], pts: [[0, 0], [100, 0], [100, 50]], … })
- * // → '<g class="ehandles"><rect class="eh end" data-edge="e1" data-end="f" …/>…<circle class="eh mid" data-edge="e1" data-mid="0" cx="75" cy="0" …/></g>'
+ * // → '<g class="ehandles"><rect class="eh end" data-edge="e1" data-end="f" …/>…<circle class="eh mid" data-edge="e1" data-mid="0" cx="50" cy="0" …/>…</g>'
  */
 export function edgeHandles(C: ColorFn, id: string, rt: Route): string {
   const e = esc(id);
   const fill = `fill="${C("paper")}" stroke="${C("sel")}" stroke-width="1.5"`;
   const ends = (["f", "t"] as const).map((which, i) => {
-    const p = (i === 0 ? rt.via[0] : rt.via[rt.via.length - 1]) ?? [0, 0];
+    const p = (i === 0 ? rt.pts[0] : rt.pts[rt.pts.length - 1]) ?? [0, 0];
     return `<rect class="eh end" data-edge="${e}" data-end="${which}" x="${p[0] - 5}" y="${p[1] - 5}" width="10" height="10" ${fill}><title>${esc(t("render-edge-end-hint"))}</title></rect>`;
   });
-  const bends = rt.via
+  const bends = rt.pts
     .slice(1, -1)
     .map((p, i) => `<circle class="eh bend" data-edge="${e}" data-bend="${i}" cx="${p[0]}" cy="${p[1]}" r="5.5" ${fill}><title>${esc(t("render-edge-bend-hint"))}</title></circle>`);
-  const mids = segmentMids(rt.via, rt.pts).map(
-    (p, k) => `<circle class="eh mid" data-edge="${e}" data-mid="${k}" cx="${p[0]}" cy="${p[1]}" r="4" fill="${C("sel")}" fill-opacity=".55"><title>${esc(t("render-edge-mid-hint"))}</title></circle>`,
+  const mids = segmentMids(rt.pts).map(
+    ({ k, p, horiz }) => `<circle class="eh mid ${horiz ? "h" : "v"}" data-edge="${e}" data-mid="${k}" cx="${p[0]}" cy="${p[1]}" r="4" fill="${C("sel")}" fill-opacity=".55"><title>${esc(t("render-edge-mid-hint"))}</title></circle>`,
   );
   return `<g class="ehandles">${[...ends, ...mids, ...bends].join("")}</g>`;
 }

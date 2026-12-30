@@ -10,9 +10,9 @@ import { MSGOPS, OPS, selNodes, setSelection, toggleSel } from "./ops";
 import { openCtx, ctxItemsAt } from "./ctxmenu";
 import { placeTool } from "./panels";
 import { pinsFor } from "./pins";
-import { applyTf, boxOf, highlight, render, renderOverlay, scrollEditorTo } from "./render";
+import { applyTf, boxOf, grabEdge, highlight, render, renderOverlay, scrollEditorTo } from "./render";
 import { cancelConnect, clearSel, S, type EndSpec } from "./state";
-import { insertBend, moveBend, removeBend, setAnchor } from "./edge-shape";
+import { dragCorner, dragSegment, moveEnd, nearestSegment, resetShape, setShape, shiftBends, straightenCorner, type Grab } from "./edge-shape";
 import { alignedGuides, dragPort, portLinks, pullToPorts, tidy } from "../render/port-align";
 import { packageBoxes, SEQ, seqGeom } from "../render/svg";
 import { commitLayout, toast } from "./sync";
@@ -105,12 +105,15 @@ type Drag =
   | { type: "life" | "seqwire"; key: string; lx: number; ly: number; moved: boolean }
   | { type: "handle" | "wire"; from: EndSpec; lx: number; ly: number; moved: boolean }
   | { type: "pin"; node: string; pin: string; from: EndSpec; lx: number; ly: number; moved: boolean }
-  | { type: "node"; key: string; lx: number; ly: number; ox: number; oy: number; moved: boolean; group?: { key: string; p: Pos }[] }
-  | { type: "edge"; id: string; lx: number; ly: number; moved: boolean }
-  /** 選んだ線の曲がり角（insert なら区間の中ほどのつまみ。動かし始めたら、その区間に曲がり角を足す。F-VIEW-16）。 */
-  | { type: "bend"; id: string; i: number; insert: boolean; lx: number; ly: number; moved: boolean }
+  | { type: "node"; key: string; lx: number; ly: number; ox: number; oy: number; moved: boolean; group?: { key: string; p: Pos }[]; bends?: Record<string, Pos[]> }
+  /** 線（movable なら、動かし始めたらつかんだ区間のドラッグに切り替える）。 */
+  | { type: "edge"; id: string; lx: number; ly: number; moved: boolean; movable: boolean }
+  /** 線の区間（k 番目。平行に動かす。F-VIEW-16）。 */
+  | { type: "seg"; id: string; k: number; grab: Grab; lx: number; ly: number; moved: boolean }
+  /** 選んだ線の曲がり角（両隣の区間ごと動かす。F-VIEW-16）。 */
+  | { type: "bend"; id: string; i: number; grab: Grab; lx: number; ly: number; moved: boolean }
   /** 選んだ線の端のつまみ（同じ要素の別の縁へ付け替える。F-VIEW-16）。 */
-  | { type: "endh"; id: string; end: "f" | "t"; lx: number; ly: number; moved: boolean }
+  | { type: "endh"; id: string; end: "f" | "t"; was: { side: Side; bends: Pos[] | undefined }; lx: number; ly: number; moved: boolean }
   | { type: "pan"; lx: number; ly: number; ox: number; oy: number; moved: boolean }
   | { type: "band"; lx: number; ly: number; cx: number; cy: number; moved: boolean; addTo: boolean };
 
@@ -164,9 +167,11 @@ function onPointerDown(ev: PointerEvent): void {
     // 選んだ線の形のつまみ（F-VIEW-16）
     const id = shEl.dataset["edge"] ?? "";
     const end = shEl.dataset["end"];
-    if (end === "f" || end === "t") drag = { type: "endh", id, end, lx, ly, moved: false };
-    else if (shEl.dataset["mid"] !== undefined) drag = { type: "bend", id, i: Number(shEl.dataset["mid"]), insert: true, lx, ly, moved: false };
-    else drag = { type: "bend", id, i: Number(shEl.dataset["bend"]), insert: false, lx, ly, moved: false };
+    const grab = grabEdge(id);
+    if (!grab) drag = null;
+    else if (end === "f" || end === "t") drag = { type: "endh", id, end, was: { side: grab.ends[end === "f" ? 0 : 1].at[0], bends: curLayout().bends?.[id] }, lx, ly, moved: false };
+    else if (shEl.dataset["mid"] !== undefined) drag = { type: "seg", id, k: nearestSegment(grab.pts, toCanvas(lx, ly)), grab, lx, ly, moved: false };
+    else drag = { type: "bend", id, i: Number(shEl.dataset["bend"]), grab, lx, ly, moved: false };
   } else if (hEl) {
     const from: EndSpec = { node: hEl.dataset["node"] ?? "", side: (hEl.dataset["side"] ?? "t") as Side, t: Number(hEl.dataset["t"]), pin: hEl.dataset["pin"] || null };
     drag = from.pin ? { type: "pin", node: from.node, pin: from.pin, from, lx, ly, moved: false } : { type: "handle", from, lx, ly, moved: false };
@@ -191,10 +196,17 @@ function onPointerDown(ev: PointerEvent): void {
     // 中に部品・状態を描く要素（内部ブロック図・状態遷移の図の入れ子）は、中の要素ごと（中の中の要素も）動かす
     const withInner = (key: string): string[] => [key, ...CC().nodes.filter((n) => n.container === key).flatMap((n) => withInner(n.key))];
     const keys = S.selSet.size > 1 && S.selSet.has(k) ? selNodes().flatMap((n) => withInner(n.key)) : withInner(k);
-    if (keys.length > 1) d.group = [...new Set(keys)].flatMap(at);
+    if (keys.length > 1) {
+      d.group = [...new Set(keys)].flatMap(at);
+      // 両端を一緒に動かす線は、曲がり角も一緒に動かす（F-VIEW-16）
+      const bends = curLayout().bends ?? {};
+      d.bends = Object.fromEntries(CC().edges.flatMap((e) => (bends[e.id] && keys.includes(e.from) && keys.includes(e.to) ? [[e.id, bends[e.id] as Pos[]]] : [])));
+    }
     drag = d;
-  } else if (eEl) drag = { type: "edge", id: eEl.dataset["edge"] ?? "", lx, ly, moved: false };
-  else {
+  } else if (eEl) {
+    const movable = ev.button === 0 && !S.spaceDown && !ev.altKey && !S.tool && S.mode !== "connect" && S.view !== "seq";
+    drag = { type: "edge", id: eEl.dataset["edge"] ?? "", lx, ly, moved: false, movable };
+  } else {
     const handMode = ev.button === 1 || S.spaceDown || (!!S.tool && "hand" in S.tool) || ev.altKey || ev.pointerType !== "mouse" || S.view === "seq";
     if (handMode) drag = { type: "pan", lx, ly, ox: S.tf.x, oy: S.tf.y, moved: false };
     else {
@@ -302,23 +314,28 @@ function onPointerMove(ev: PointerEvent): void {
     renderOverlay();
     return;
   }
-  if (drag.type === "bend") {
-    // 曲がり角を動かす（区間の中ほどのつまみなら、先に曲がり角を足す）。格子に合わせる
-    const at: Pos = [snap(cx), snap(cy)];
-    if (drag.insert) {
-      drag.i = insertBend(curLayout(), drag.id, drag.i, at);
-      drag.insert = false;
-    } else moveBend(curLayout(), drag.id, drag.i, at);
+  if (drag.type === "edge" && drag.movable) {
+    // 線そのものをつかんで動かし始めたら、線を選び、つかんだ区間を動かす（F-VIEW-16）
+    const grab = grabEdge(drag.id);
+    if (!grab) return;
+    clearSel();
+    S.selEdge = drag.id;
+    drag = { type: "seg", id: drag.id, k: nearestSegment(grab.pts, toCanvas(drag.lx, drag.ly)), grab, lx: drag.lx, ly: drag.ly, moved: true };
+    highlight();
+  }
+  if (drag.type === "seg" || drag.type === "bend") {
+    const by: Pos = [dx / S.tf.s, dy / S.tf.s];
+    setShape(curLayout(), drag.id, drag.type === "seg" ? dragSegment(drag.grab, drag.k, by) : dragCorner(drag.grab, drag.i, by));
     render();
     return;
   }
   if (drag.type === "endh") {
-    // 線の端を、同じ要素の近い縁へ付け替える
+    // 線の端を、同じ要素の近い縁へ付け替える（別の辺へ移したら、経路を引き直す）
     const e = edgeById(drag.id);
     const n = e ? nodeByKey(drag.end === "f" ? e.from : e.to) : undefined;
     if (!n) return;
     const nb = nearestBorder(boxOf(n), cx, cy);
-    setAnchor(curLayout(), drag.id, drag.end, [nb.side, nb.t]);
+    moveEnd(curLayout(), drag.id, drag.end, [nb.side, nb.t], drag.was);
     render();
     return;
   }
@@ -347,6 +364,10 @@ function onPointerMove(ev: PointerEvent): void {
   }
   if (drag.type === "node") {
     moveNodes(drag.group ?? [{ key: drag.key, p: [drag.ox, drag.oy] }], dx / S.tf.s, dy / S.tf.s);
+    if (drag.bends) {
+      const g = drag.group?.[0], p = g && curLayout().pos[g.key];
+      if (g && p) Object.assign((curLayout().bends ||= {}), shiftBends(drag.bends, [p[0] - g.p[0], p[1] - g.p[1]]));
+    }
     render();
   } else if (drag.type === "pan") {
     S.tf.x = drag.ox + dx;
@@ -421,29 +442,31 @@ function onPointerUp(ev: PointerEvent): void {
     return;
   }
   if (d.moved) {
-    if (d.type === "node" || d.type === "pin" || d.type === "bend" || d.type === "endh") commitLayout();
+    if (d.type === "node" || d.type === "pin" || d.type === "seg" || d.type === "bend" || d.type === "endh") commitLayout();
     // 見た目の操作を、利用状況に数える（ADR-0026）
     if (d.type === "node" || d.type === "pin") usage().count("layout.move");
     // 線の形を変えたら、インスペクタに「線の形を元に戻す」を出す
-    if (d.type === "bend" || d.type === "endh") {
+    if (d.type === "seg" || d.type === "bend" || d.type === "endh") {
       usage().count("layout.adjustEdge");
       renderInspector();
     }
     return;
   }
-  // 線の形のつまみは、動かさずに離しても選んだ線のまま。曲がり角のつまみを続けて 2 回押したら、その曲がり角を消す（F-VIEW-16）
-  if (d.type === "bend" && !d.insert) {
+  // 線の形のつまみは、動かさずに離しても選んだ線のまま。曲がり角のつまみを続けて 2 回押したら、その曲がりを減らす（F-VIEW-16）
+  if (d.type === "bend") {
     const now = Date.now();
     if (lastBendTap && lastBendTap.id === d.id && lastBendTap.i === d.i && now - lastBendTap.at < 450) {
       lastBendTap = null;
-      removeBend(curLayout(), d.id, d.i);
+      const next = straightenCorner(d.grab, d.i);
+      if (next) setShape(curLayout(), d.id, next);
+      else resetShape(curLayout(), d.id);
       commitLayout();
       usage().count("layout.adjustEdge");
       renderInspector();
     } else lastBendTap = { id: d.id, i: d.i, at: now };
     return;
   }
-  if (d.type === "bend" || d.type === "endh") return;
+  if (d.type === "seg" || d.type === "endh") return;
   tap(d);
 }
 

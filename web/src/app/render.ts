@@ -4,7 +4,8 @@
 import { FILE_STRIDE, lineStart, type ModelNode } from "../core";
 import { $, esc } from "./dom";
 import { emptyFile, NOTHING_IN_FILE, nothingInFile } from "./doc-tabs";
-import { boxesOf, pinPoint, pinsOf, type Box } from "../render/geometry";
+import { boxesOf, computeRoutes, pinPoint, pinsOf, type Box, type NodeBox } from "../render/geometry";
+import { grabOf, type Grab } from "./edge-shape";
 import { relOptions } from "./relations";
 import { gapMarkTitles } from "./gap-guide";
 import { minimapPlace } from "./minimap-place";
@@ -45,16 +46,37 @@ export function render(): void {
     const gap = S.connectGap;
     const canConnect = (n: ModelNode): boolean => (gap && from ? gapRelOptions(gap, from, n).length > 0 : relOptions(from, n).length > 0);
     const cands = S.mode === "connect" ? new Set(content.nodes.filter((n) => n.key !== S.connectFrom && canConnect(n)).map((n) => n.key)) : null;
-    const { es, ns } = svgMarkup(CV, content, curLayout(), {
+    const { es, ns, box } = svgMarkup(CV, content, curLayout(), {
       interactive: true, view: S.view, sel: S.sel, selSet: S.selSet, selEdge: S.selEdge, selPin: S.selPin, pulse: S.pulse, cands,
       edgeStyle: S.edgeStyle, dim: content.dim, phases: !!S.M.phases, gaps: gapMarkTitles(),
     });
     $("#gEdges").innerHTML = es;
     $("#gNodes").innerHTML = ns;
+    shownBox = box;
   }
   renderMinimap();
   S.pulse = new Set();
   applyTf();
+}
+
+/** 最後に描いた図の、要素のキー → 矩形と接続点（対象の枠の上のポートも入る）。 */
+let shownBox: Map<string, NodeBox> = new Map();
+
+/**
+ * 表示中の線をつかんだときの形を求める（F-VIEW-16）。曲線で描いていても、直角の経路にする。
+ *
+ * @param id 線の ID
+ * @returns つかんだときの形。図に無い線なら null
+ * @example
+ * grabEdge("e1")?.pts // → [[100, 25], [300, 25]]
+ * grabEdge("none")    // → null
+ */
+export function grabEdge(id: string): Grab | null {
+  const edges = viewContent(S.M, curView()).edges;
+  const e = edges.find((x) => x.id === id);
+  const from = e && shownBox.get(e.from), to = e && shownBox.get(e.to);
+  const rt = computeRoutes(shownBox, edges, curLayout(), "ortho").get(id);
+  return from && to && rt ? grabOf(rt, from, to) : null;
 }
 
 /**

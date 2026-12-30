@@ -6,7 +6,7 @@ import { ask } from "./dialog";
 import { perform } from "./intent";
 import { rewriteProjectFiles } from "./other-file";
 import { flowName } from "../render/action-flow";
-import { renamedStateKeys, stateName } from "../render/state-machine";
+import { stateName } from "../render/state-machine";
 import { docChangedMessage, kindLabel } from "../render/labels";
 import { addToView, editableView } from "./view-ops";
 import { shownDocName } from "./files";
@@ -22,6 +22,7 @@ import type { Pos } from "../render/layout";
 import { alignPorts, portLinks } from "../render/port-align";
 import { isPackageName, packageNameFor } from "./new-package";
 import { guideStep } from "./guide";
+import { isLocalKey, renamedKeys } from "./rename-keys";
 import { renamedMessage } from "./rename-text";
 import { t } from "../l10n";
 import { usage } from "./usage";
@@ -223,7 +224,7 @@ export const OPS = {
 
   /**
    * 名前を変え、参照と配置情報もまとめて書き換える（意図 `rename`、F-EDIT-3）。
-   * すべてのビューの座標・接続点・線の端のキーを新しい名前に付け替え（`u:`・`l:` は付けたまま。状態遷移の図の状態は、中の要素のキーも）、
+   * すべてのビューの座標・接続点・線の端のキーを新しい名前に付け替え（部品・ライフライン・アクション・状態は、表示中のビューだけで、中の要素のキーも）、
    * 選び直して配置を確定し、トーストで知らせる。
    *
    * @param n 名前を変える要素
@@ -250,11 +251,15 @@ export const OPS = {
       toast(t("app-inspect-rename-across-failed", { reason: e instanceof Error ? e.message : String(e) }));
       return false;
     }
-    // 図の要素のキーも名前に合わせて変える（内部ブロック図の部品・ライフラインは u:・l: を付けたまま。状態は中の要素のキーも変える）
-    const nk = (/^[ul]:/.exec(n.key)?.[0] ?? "") + nn;
-    const moves = n.state ? renamedStateKeys(n.key, nn, CC().nodes.map((x) => x.key)) : [[n.key, nk] as [string, string]];
+    // 図の要素のキーも名前に合わせて変える。部品・アクション・状態などは、中の要素のキーと、同じ宣言を描いた別の要素（同じ型の部品の中の部品）のキーも変える。
+    // これらのキーは図の対象の中でだけ通じるので、ほかの対象の図にある同じ名前の要素の配置は動かさない
+    const local = isLocalKey(n.key);
+    const nodes = CC().nodes;
+    const keys = nodes.map((x) => x.key);
+    const same = nodes.filter((x) => x.key !== n.key && x.name === n.name && x.entry.start === n.entry.start && !x.file);
+    const moves = local ? [n, ...same].flatMap((x) => renamedKeys(x.key, n.name, nn, keys)) : [[n.key, nn] as [string, string]];
     for (const [ok, newKey] of moves) {
-      for (const v of Object.values(S.layout)) {
+      for (const v of local ? [curLayout()] : Object.values(S.layout)) {
         const pos = v.pos[ok];
         if (pos) {
           v.pos[newKey] = pos;
@@ -271,7 +276,7 @@ export const OPS = {
         renameEdgeKeys(v.anchors, ok, newKey);
       }
     }
-    S.sel = moves[0]?.[1] ?? nk;
+    S.sel = moves[0]?.[1] ?? n.key;
     const before = S.text;
     setText(r.text, { changeAt: r.at, flash: r.flash });
     commitLayout();

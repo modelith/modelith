@@ -127,6 +127,197 @@ test("F-EDIT-3: 日本語の名前に変えると、テキストには引用名�
   await expect(page.locator("#insp .what b")).toHaveText("電気 ケトル");
 });
 
+test.describe("図の要素を続けて 2 回押して、名前をその場で書き換える", () => {
+  const MODEL =
+    "package P {\n    part def Kettle { part heater : Heater; part tank : Tank; }\n    part def Heater;\n    part def Tank;\n" +
+    "    action def Boil { first start; then action heat; then action pour; then done; }\n" +
+    "    state def Modes { entry; then off; state off; state on; transition first off then on; }\n" +
+    "    occurrence def Run { part user : Tank; part k : Kettle; message m from user to k; }\n}\n";
+  const input = (page: Page) => page.locator("#wrap .nameedit");
+  const node = (page: Page, key: string) => page.locator(`#gNodes [data-key="${key}"]`);
+
+  /** MODEL を開き、図の種類を選ぶ。 */
+  async function openModel(page: Page, view: string): Promise<void> {
+    await openApp(page);
+    await page.locator("#ed").fill(MODEL);
+    await page.waitForTimeout(400); // 入力の反映（0.28 秒）を待つ。反映でタブのメニューが描き直されるため
+    if (view === "stm") {
+      // 状態遷移図は＋メニューに無いので、モデルのツリーから開く
+      await page.getByRole("tab", { name: "モデル" }).click();
+      const row = page.locator('#tree .ti:has([title="状態遷移図で開く"])').first();
+      await row.hover();
+      await row.locator('[title="状態遷移図で開く"]').click();
+      return;
+    }
+    await page.locator(".tabadd summary").click();
+    await page.locator(`[data-open="${view}"]`).first().click();
+  }
+
+  /** 要素の名前の真ん中（画面の座標）。 */
+  async function nameAt(page: Page, key: string): Promise<[number, number]> {
+    const b = await node(page, key).locator('text[font-weight="700"]').boundingBox();
+    if (!b) throw new Error(`${key} がありません`);
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  }
+
+  test("F-EDIT-3: 要素をダブルクリックすると今の名前を選んだ入力欄が出て、Enter で参照もまとめて変わる", async ({ page }) => {
+    // Arrange
+    await openModel(page, "all");
+    // Act
+    await node(page, "Heater").dblclick();
+    await expect(input(page)).toBeFocused();
+    await expect(input(page)).toHaveValue("Heater");
+    await page.keyboard.type("Coil"); // 今の名前が選ばれているので、打つと置き換わる
+    await page.keyboard.press("Enter");
+    // Assert
+    await expect(node(page, "Coil")).toBeVisible();
+    await expect(input(page)).toHaveCount(0);
+    await expect(page.locator("#ed")).toHaveValue(MODEL.replaceAll("Heater", "Coil"));
+    await expect(page.locator("#insp .what b")).toHaveText("Coil");
+  });
+
+  test("F-EDIT-3: 入力欄は要素の名前の上に出て、図を拡大しても付いて動く", async ({ page }) => {
+    // Arrange
+    await openModel(page, "all");
+    const gap = async (): Promise<number> => {
+      const a = await input(page).boundingBox(), b = await node(page, "Heater").locator('text[font-weight="700"]').boundingBox();
+      return a && b ? Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) : Infinity;
+    };
+    await node(page, "Heater").dblclick();
+    const before = await gap();
+    // Act
+    await page.mouse.wheel(30, 20);
+    // Assert
+    expect(before).toBeLessThan(2);
+    await expect.poll(gap).toBeLessThan(2);
+    await expect(input(page)).toBeVisible();
+  });
+
+  test("F-EDIT-3: Esc ではやめ、ほかを押して離れると決める", async ({ page }) => {
+    // Arrange
+    await openModel(page, "all");
+    await node(page, "Heater").dblclick();
+    await page.keyboard.type("Gone");
+    // Act
+    await page.keyboard.press("Escape");
+    // Assert
+    await expect(input(page)).toHaveCount(0);
+    await expect(page.locator("#ed")).toHaveValue(MODEL);
+    // Act
+    await node(page, "Heater").dblclick();
+    await page.keyboard.type("Coil");
+    await page.locator("#docName").click();
+    // Assert
+    await expect(input(page)).toHaveCount(0);
+    await expect(page.locator("#ed")).toHaveValue(MODEL.replaceAll("Heater", "Coil"));
+  });
+
+  test("F-EDIT-3: 既にある名前は断って理由を伝え、入れた名前のまま直せる（異常系）", async ({ page }) => {
+    // Arrange
+    await openModel(page, "all");
+    await node(page, "Heater").dblclick();
+    await page.keyboard.type("Tank");
+    // Act
+    await page.keyboard.press("Enter");
+    // Assert
+    await expect(page.locator("#toast")).toContainText("Tank");
+    await expect(input(page)).toHaveValue("Tank");
+    await expect(page.locator("#ed")).toHaveValue(MODEL);
+    // Act
+    await page.keyboard.type("2");
+    await page.keyboard.press("Enter");
+    // Assert
+    await expect(node(page, "Tank2")).toBeVisible();
+  });
+
+  for (const [view, key, to, after] of [
+    ["ibd", "u:heater", "u:coil", "part coil : Heater;"],
+    ["afv", "a:heat", "a:coil", "then action coil;"],
+    ["stm", "s:off", "s:coil", "entry; then coil; state coil; state on; transition first coil then on;"],
+    ["seq", "l:user", "l:coil", "part coil : Tank; part k : Kettle; message m from coil to k;"],
+  ] as const) {
+    test(`F-EDIT-3: ${view} の図の要素も、ダブルクリックで名前を変えられ、選んだまま・同じ位置に残る`, async ({ page }) => {
+      // Arrange
+      await openModel(page, view);
+      const head = node(page, key).locator('text[font-weight="700"]');
+      const at = await head.boundingBox();
+      // Act
+      await head.dblclick();
+      await page.keyboard.type("coil");
+      await page.keyboard.press("Enter");
+      // Assert
+      await expect(node(page, to)).toBeVisible();
+      await expect(page.locator("#ed")).toHaveValue(new RegExp(after.replace(/[.;]/g, "\\$&")));
+      await expect(page.locator("#insp .what b")).toContainText("coil");
+      const now = await node(page, to).locator('text[font-weight="700"]').boundingBox();
+      expect(Math.abs((now?.y ?? 0) - (at?.y ?? 0))).toBeLessThan(3);
+    });
+  }
+
+  test("F-EDIT-3: 開始の記号をダブルクリックしても、入力欄は出ない（異常系）", async ({ page }) => {
+    // Arrange
+    await openModel(page, "afv");
+    // Act
+    await node(page, "a:start").dblclick();
+    // Assert
+    await expect(page.locator("#insp")).toBeVisible();
+    await expect(input(page)).toHaveCount(0);
+  });
+
+  test("F-EDIT-3: 1 回目で開いたインスペクタに隠れる要素でも、ダブルクリックで書き換えられ、インスペクタのボタンは押さない", async ({ page }) => {
+    // Arrange（要素を図の枠の左下に動かす。1 回押すと、その上にインスペクタが重なる）
+    await openModel(page, "all");
+    const wrap = await page.locator("#wrap").boundingBox();
+    if (!wrap) throw new Error("図の枠がありません");
+    const [x0, y0] = await nameAt(page, "Tank");
+    const at: [number, number] = [wrap.x + 200, wrap.y + wrap.height - 40];
+    await page.mouse.move(wrap.x + wrap.width / 2, wrap.y + 100);
+    await page.mouse.wheel(x0 - at[0], y0 - at[1]);
+    await expect.poll(async () => Math.round((await nameAt(page, "Tank"))[1])).toBe(Math.round(at[1]));
+    await page.mouse.click(...at);
+    expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("#insp"), at)).toBe(true);
+    await page.waitForTimeout(600); // ダブルクリックとみなす間（0.4 秒）を過ぎる
+    await page.locator("#canvas").click({ position: { x: 5, y: 5 } }); // 選択を解いてインスペクタを隠す
+    await expect(page.locator("#insp")).toBeHidden();
+    // Act
+    await page.mouse.dblclick(...at, { delay: 30 });
+    // Assert
+    await expect(input(page)).toHaveValue("Tank");
+    await expect(page.locator("#insp")).toBeHidden();
+    await expect(page.locator("#ed")).toHaveValue(MODEL);
+  });
+
+  test("F-EDIT-3: 間を空けて 2 回押したときと、別の要素を続けて押したときは、選ぶだけ（境界値）", async ({ page }) => {
+    // Arrange
+    await openModel(page, "all");
+    // Act
+    await node(page, "Kettle").click();
+    await node(page, "Heater").click();
+    await page.waitForTimeout(600); // ダブルクリックとみなす間（0.4 秒）を過ぎる
+    await node(page, "Heater").click();
+    // Assert
+    await expect(page.locator("#insp .what b")).toHaveText("Heater");
+    await expect(input(page)).toHaveCount(0);
+  });
+});
+
+test.describe("タッチの画面", () => {
+  test.use({ hasTouch: true });
+
+  test("F-EDIT-3: 要素をダブルタップしても、名前を書き換えられる", async ({ page }) => {
+    // Arrange
+    await openApp(page);
+    const b = await page.locator('#gNodes .node[data-key="BoilTimeReq"]').boundingBox();
+    const at = [(b?.x ?? 0) + (b?.width ?? 0) / 2, (b?.y ?? 0) + 20] as const;
+    // Act
+    await page.touchscreen.tap(...at);
+    await page.touchscreen.tap(...at);
+    // Assert
+    await expect(page.locator("#wrap .nameedit")).toBeFocused();
+    await expect(page.locator("#wrap .nameedit")).toHaveValue("BoilTimeReq");
+  });
+});
+
 test("F-EDIT-3: 名前に「'」は使えず、理由を伝える（異常系）", async ({ page }) => {
   // Arrange
   await openApp(page);

@@ -210,6 +210,10 @@ svg#canvas{position:absolute;inset:0;width:100%;height:100%;user-select:none;-we
 .inspector .attrform{display:flex;flex-wrap:wrap;gap:6px}
 .toast{position:absolute;left:50%;transform:translateX(-50%);top:10px;z-index:8;background:var(--ink);color:var(--panel);padding:6px 12px;border-radius:6px;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}
 .toast.on{opacity:1}
+.nameedit{position:absolute;z-index:5;box-sizing:border-box;padding:3px 6px;font:700 13px var(--sans);text-align:center;color:var(--ink);background:var(--panel);border:1.5px solid var(--sel);border-radius:4px;outline:none}
+.canvaswrap.naming .inspector{visibility:hidden}
+/* iPhone は、16px より小さい文字の入力欄に入ると画面を拡大する */
+@media (pointer:coarse){.nameedit{font-size:16px}}
 .empty{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);max-width:340px;text-align:center;color:var(--ink2);font-size:13px;line-height:1.7;pointer-events:none}
 .empty button{pointer-events:auto;margin-top:8px}
 .empty b{display:block;color:var(--ink);font-size:15px}

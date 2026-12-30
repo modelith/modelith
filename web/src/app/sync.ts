@@ -18,7 +18,7 @@ import type { CopyRow } from "./problem-copy";
 import { otherFiles, problemClass, type FileProblems } from "./project-problems";
 import { highlight, render } from "./render";
 import { S } from "./state";
-import { curLayout, curView, syncModelViewKind, VK, viewContent } from "./views";
+import { curLayout, curView, nodeByKey, syncModelViewKind, VK, viewContent } from "./views";
 import { t } from "../l10n";
 
 export interface SetTextOpts {
@@ -203,7 +203,8 @@ function refresh(fromText: boolean): void {
   S.pulse = new Set();
   if (fromText) for (const [k, v] of sig) if (S.prevSig.get(k) !== v) S.pulse.add(k);
   S.prevSig = sig;
-  if (S.sel && !S.M.nodes.some((n) => n.key === S.sel)) S.sel = null;
+  // 部品・状態・アクションなどは、表示中の図の要素から探す（名前を変えた後も選んだままにする。F-EDIT-3）
+  if (!nodeByKey(S.sel)) S.sel = null;
   if (S.selEdge && !S.M.edges.some((e) => e.id === S.selEdge)) S.selEdge = null;
   ensureLayout();
   highlight();

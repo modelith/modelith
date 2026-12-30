@@ -6,6 +6,7 @@ import { fitScale } from "./fit-scale";
 import { boxesOf, nearestBorder, pinPoint, W } from "../render/geometry";
 import { spaceKeyPans } from "./keyboard";
 import { renderInspector } from "./inspector";
+import { canEditName, startNameEdit } from "./name-edit";
 import { MSGOPS, OPS, selNodes, setSelection, toggleSel } from "./ops";
 import { openCtx, ctxItemsAt } from "./ctxmenu";
 import { placeTool } from "./panels";
@@ -16,6 +17,7 @@ import { dragCorner, dragSegment, moveEnd, nearestSegment, resetShape, setShape,
 import { alignedGuides, dragPort, portLinks, pullToPorts, tidy } from "../render/port-align";
 import { packageBoxes, SEQ, seqGeom } from "../render/svg";
 import { commitLayout, toast } from "./sync";
+import { isDoubleTap, type TouchPoint } from "./tap";
 import { CC, curLayout, curView, edgeById, nodeByKey, viewContent, visibleNodes } from "./views";
 import type { Pos, Side } from "../render/layout";
 import { t } from "../l10n";
@@ -123,6 +125,10 @@ let pinch: { d: number; s: number; cx: number; cy: number; x: number; y: number 
 let longPress: ReturnType<typeof setTimeout> | undefined;
 /** 最後に動かさずに押した曲がり角のつまみと、その時刻（続けて 2 回押したら消すため）。 */
 let lastBendTap: { id: string; i: number; at: number } | null = null;
+/** 最後に動かさずに押した要素のキーと、離した点（続けて 2 回押したら名前を書き換えるため）。 */
+let lastNodeTap: { key: string; end: TouchPoint } | null = null;
+/** 続けて 2 回押した要素のキー。続く click で名前の入力欄を開く。 */
+let nameTap: string | null = null;
 /**
  * 座標を 10 単位に丸める（要素を動かすときの格子）。
  *
@@ -144,6 +150,7 @@ const snap = (v: number): number => Math.round(v / 10) * 10;
  */
 function onPointerDown(ev: PointerEvent): void {
   if (ev.button === 2) return;
+  nameTap = null;
   const svg = $("#canvas");
   svg.setPointerCapture(ev.pointerId);
   ptrs.set(ev.pointerId, local(ev.clientX, ev.clientY));
@@ -379,7 +386,7 @@ function onPointerMove(ev: PointerEvent): void {
 /**
  * 図の上でポインタを離したとき。範囲選択なら枠に掛かった要素を選び、メッセージ・線を引いていたら
  * 相手の要素へのメッセージを足すか、関係の種類を選ぶ状態にする。要素・接続点を動かしたら配置を確定する。
- * 動かさずに離したらクリック（tap）として扱う。
+ * 動かさずに離したらクリック（tap）として扱い、同じ要素を続けて 2 回押したら名前を書き換える（F-EDIT-3）。
  *
  * @param ev ポインタのイベント
  */
@@ -467,7 +474,42 @@ function onPointerUp(ev: PointerEvent): void {
     return;
   }
   if (d.type === "seg" || d.type === "endh") return;
+  const end = { x: ev.clientX, y: ev.clientY, time: ev.timeStamp };
+  // 1 回目で選ぶと縁に＋が出て名前に重なるので、2 回目がその＋に当たっても、要素を続けて押したとみなす
+  const key = d.type === "node" || d.type === "life" ? d.key : d.type === "handle" ? d.from.node : null;
+  if (lastNodeTap && lastNodeTap.key === key && isDoubleTap(lastNodeTap.end, end)) {
+    nameTap = key;
+    lastNodeTap = null;
+    return;
+  }
+  // 線をつなぐ相手を選んでいる間は、2 回押しても名前の変更にしない
+  lastNodeTap = key && d.type !== "handle" && S.mode !== "connect" ? { key, end } : null;
   tap(d);
+}
+
+/**
+ * インスペクタを押したとき、要素を押してすぐの同じ所なら、要素を続けて 2 回押したとみなして名前を書き換える（F-EDIT-3）。
+ * 図の下のほうの要素は、1 回目で開いたインスペクタに隠れ、2 回目がインスペクタに当たるため（ボタンも押さない）。
+ *
+ * @param ev インスペクタの上のクリック
+ */
+function onInspectorClick(ev: MouseEvent): void {
+  if (!lastNodeTap || !isDoubleTap(lastNodeTap.end, { x: ev.clientX, y: ev.clientY, time: ev.timeStamp })) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  nameTap = lastNodeTap.key;
+  lastNodeTap = null;
+  editTappedName();
+}
+
+/**
+ * 続けて 2 回押した要素の名前を、その場で書き換え始める（F-EDIT-3）。書き換えられない要素なら何もしない。
+ * タッチでは、指を離した後に届く mousedown で入力欄から外れるので、その後の click で開く。
+ */
+function editTappedName(): void {
+  const n = nodeByKey(nameTap);
+  nameTap = null;
+  if (n && canEditName(n)) startNameEdit(n, (name) => OPS.rename(n, name));
 }
 
 /**
@@ -639,6 +681,8 @@ export function initCanvas(): void {
   svg.addEventListener("pointerdown", onPointerDown);
   svg.addEventListener("pointermove", onPointerMove);
   svg.addEventListener("pointerup", onPointerUp);
+  svg.addEventListener("click", editTappedName);
+  $("#insp").addEventListener("click", onInspectorClick, true);
   svg.addEventListener("pointerleave", () => {
     if (!ptrs.size && S.hover) {
       S.hover = null;

@@ -18,12 +18,14 @@ policy_pr_title() {
 
 # PR の向け先とマージ元の組み合わせが許されるか（modelith の ADR-0022）。
 # main へは dev（次の版の rc.1 の始まり）と、候補・安定版の修正と版の書き換え（fix/*・docs/*・test/*・ci/*・chore/*）のみ。
+# エージェントのブランチ（claude/*）も main に向けられる。エージェントは claude/* しか push できず、App の PR も claude/* だけを開くため。
+# 中身が修正か版の書き換えかは、main へのマージのたびにメンテナが確かめる（エージェントは毎回許可を取る）。
 # 機能（feat/*・refactor/* など）は main に入れない。sync/*（main を取り込んだ戻しのブランチ）は dev にだけ向ける。
 policy_pr_base() {
   local base=$1 head=$2
   if [[ $base == main ]]; then
-    [[ $head == dev || $head =~ ^(fix|docs|test|ci|chore)/ ]] && return 0
-    echo "$head → main の PR は認められていません。main に入れられるのは dev と、修正・文書・テスト・CI・版の書き換え（fix/・docs/・test/・ci/・chore/）だけです。通常の作業は dev に向けてください。"
+    [[ $head == dev || $head =~ ^(fix|docs|test|ci|chore|claude)/ ]] && return 0
+    echo "$head → main の PR は認められていません。main に入れられるのは dev と、修正・文書・テスト・CI・版の書き換え（fix/・docs/・test/・ci/・chore/）と、エージェントのブランチ（claude/）だけです。通常の作業は dev に向けてください。"
     return 1
   fi
   [[ $head != sync/* || $base == dev ]] && return 0

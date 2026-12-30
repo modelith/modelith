@@ -556,6 +556,15 @@ const scenes: Scene[] = [
     },
   },
   {
+    title: "F-AI-5: AI と使うの案内",
+    shot: "ai-guide",
+    act: async (page) => {
+      await page.locator("#helpMenu summary").click();
+      await page.locator("#btnAiGuide").click();
+      return [page.locator("#aiDialog .box")];
+    },
+  },
+  {
     title: "F-EDIT-5: 構文エラーを示す問題一覧",
     shot: "problems",
     act: async (page) => {

@@ -515,6 +515,12 @@ package ModelithRequirements {
                    予定：リリースに付けた実行ファイル（macOS・Windows・Linux）、cargo install */
         }
 
+        requirement def <'F-AI-5'> AiGuideReq {
+            doc /* 画面の上の右側の「AI と使う」（幅が足りない画面では「ヘルプ」の中だけ）と、「ヘルプ」の「AI と使う…」から、AI のアプリ（Claude Code・Codex）で使い始める手順を読める。
+                   フォルダの場所を入れると、AI のアプリに登録するコマンドができ、そのままコピーして実行できる。場所が入っていなければ、コピーせずに入力欄へ案内する。動いている版のマニュアルのページへ進める。
+                   コマンドは、動いている版を配っている npm の印（プレリリース版は next、正式版は latest）を指す */
+        }
+
         // ---- サーバ（ADR-0025。0.5.0 から） ----------------------------
         requirement def <'F-SRV-1'> ServerStorageReq {
             doc /* 予定：0.5.0。自分で動かしたサーバにプロジェクトを置き、プロジェクトの一覧から選んで開き、保存できる。ブラウザのタブごとに別のプロジェクトを開ける。
@@ -623,6 +629,7 @@ package ModelithRequirements {
         requirement def <'Q-9'> MenuBarReq {
             doc /* 画面の上の左に、ほかのアプリと同じ並びのメニュー（ファイル・編集・表示・図・プラグイン・ヘルプ）と、元に戻す・やり直すのボタンを置く。同期の状態と開発段階の札は右に置く。
                    メニューの項目には、近道のキーがあれば添える。メニューを開いている間は、左右の矢印キーで隣のメニューへ、上下の矢印キーで項目を移れ、マウスを隣のメニューに乗せるとそのメニューに切り替わる。
+                   「ヘルプ」の先頭に、動いている版のマニュアル（正式版は安定版、プレリリース版はプレビュー版）へのリンクを置く。
                    幅の狭い画面では、メニューを左の ☰ の 1 つにまとめる */
         }
 
@@ -683,6 +690,7 @@ package ModelithRequirements {
         #derivation dependency from McpWriteReq to CollaborateNeed;
         #derivation dependency from HeadlessExportReq to ExportNeed;
         #derivation dependency from CliDistributionReq to CollaborateNeed;
+        #derivation dependency from AiGuideReq to CollaborateNeed;
         #derivation dependency from ServerStorageReq to CollaborateNeed;
         #derivation dependency from ServerLoginReq to CollaborateNeed;
         #derivation dependency from ServerTransportReq to SafetyNeed;
@@ -987,6 +995,7 @@ package ModelithRequirements {
         satisfy HeadlessExportReq by Cli;
         satisfy HeadlessExportReq by McpServer;
         satisfy CliDistributionReq by Cli;
+        satisfy AiGuideReq by AppShell;
         satisfy ServerStorageReq by Server;
         satisfy ServerLoginReq by Server;
         satisfy ServerTransportReq by Server;
@@ -1146,6 +1155,14 @@ package ModelithRequirements {
                    web/src/channel.test.ts：保存の名前を系列ごとに分ける（安定版はそのまま・リリース候補版は @rc・プレビュー版は @preview・系列の無いビルドと知らない系列は安定版と同じ） */
             objective {
                 verify ReleaseChannelReq;
+            }
+        }
+        verification def AiGuideTest {
+            doc /* web/src/app/manual.test.ts：動いている版に合ったマニュアルの URL（正式版は安定版・alpha/beta/rc はプレビュー版）と、AI のアプリに登録するコマンド（Claude Code・Codex、npm の印、フォルダの場所の引用符）を作ること。入力されたフォルダの場所から、前後の空白・引用符・末尾の区切りを取ること。
+                   web/e2e/shell.spec.ts：「ヘルプ」の先頭からマニュアルを開け、見出しと「ヘルプ」の「AI と使う」で、フォルダの場所を入れてコマンドをコピーでき、入れなければ案内し、マニュアルのページへ進め、Esc で閉じられること */
+            objective {
+                verify AiGuideReq;
+                verify MenuBarReq;
             }
         }
         verification def BugReportTest {

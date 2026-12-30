@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { stageLabel } from "../src/app/stage";
 import { browserLabel, osLabel } from "../src/app/bug-report";
+import { aiCommand, manualUrl } from "../src/app/manual";
 import type { Download, Page } from "@playwright/test";
 import { expect, openApp, test } from "./fixtures";
 
@@ -75,6 +76,59 @@ test("F-TEL-2: ヘルプの「不具合を報告（GitHub）」は、版と環�
   expect(href.searchParams.get("env")).toBe([browserLabel(ua), osLabel(ua)].filter(Boolean).join(" / "));
   expect(href.searchParams.get("env")).toMatch(/^\S.* \/ \S/);
   expect([...href.searchParams.keys()].sort()).toEqual(["env", "template", "version"]);
+});
+
+test("Q-9: ヘルプの先頭の「使い方（マニュアル）」は、動いている版のマニュアルを新しいタブで開く", async ({ page }) => {
+  // Arrange
+  await openApp(page);
+  // Act
+  await page.locator("#helpMenu summary").click();
+  // Assert
+  const link = page.locator("#helpMenu .pop > *").first();
+  await expect(link).toHaveText("使い方（マニュアル）");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("href", manualUrl(pkg.version, "guide/what-is-modelith"));
+});
+
+test("F-AI-5: 見出しの「AI と使う」で、フォルダの場所を入れると、AI のアプリに登録するコマンドをコピーでき、Esc で閉じられる", async ({ page }) => {
+  // Arrange
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    Object.assign(window, { copied });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) } });
+  });
+  await openApp(page);
+  // Act
+  await page.locator("header").getByRole("button", { name: "AI と使う", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "AI と使う" });
+  await dialog.getByLabel("モデルのフォルダの場所").fill('"/Users/you/my model/"');
+  await dialog.getByRole("button", { name: "Claude Code のコマンドをコピー" }).click();
+  await dialog.getByRole("button", { name: "Codex のコマンドをコピー" }).click();
+  // Assert
+  const claude = aiCommand("claude", pkg.version, "/Users/you/my model");
+  const codex = aiCommand("codex", pkg.version, "/Users/you/my model");
+  await expect(dialog.getByRole("status")).toHaveText("コマンドをコピーしました。ターミナルに貼り付けて実行してください");
+  await expect(dialog.locator("#aiClaude")).toHaveText(claude);
+  await expect(dialog.locator("#aiCodex")).toHaveText(codex);
+  expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([claude, codex]);
+  await expect(dialog.getByRole("link", { name: "くわしい手順（マニュアル）" })).toHaveAttribute("href", manualUrl(pkg.version, "guide/ai"));
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#btnAi")).toBeFocused();
+});
+
+test("F-AI-5: 「ヘルプ」からも「AI と使う」を開け、フォルダの場所を入れずにコピーすると、入力欄へ案内する", async ({ page }) => {
+  // Arrange
+  await openApp(page);
+  await page.locator("#helpMenu summary").click();
+  await page.locator("#btnAiGuide").click();
+  await expect(page.locator("#aiFolder")).toBeFocused();
+  // Act
+  await page.locator("#aiClaudeCopy").click();
+  // Assert
+  await expect(page.locator("#aiStatus")).toHaveText("先に、モデルのフォルダの場所を入力してください");
+  await expect(page.locator("#aiFolder")).toBeFocused();
+  await expect(page.locator("#aiClaude")).toContainText("フォルダの場所");
 });
 
 test("C-8: 見出しと「ヘルプ」に、版の名前から決めた開発段階を示す", async ({ page }) => {

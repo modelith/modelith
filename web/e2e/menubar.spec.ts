@@ -286,9 +286,9 @@ test("F-FILE-14・F-EXP-1・F-EXP-2: 開いているファイルが無いとき�
   await expect(page.locator("#btnSave")).toBeDisabled();
 });
 
-for (const width of [761, 800, 1000, 1001]) {
+for (const width of [761, 800, 960, 961, 1000, 1001]) {
   test(`Q-9: 幅 ${width}px でも、見出しが横にはみ出さず、開いたヘルプが画面の中に収まる`, async ({ page }) => {
-    // Arrange（境界：狭い画面の 760px の 1 つ上、ヘルプを右にそろえる 1000px とその 1 つ上）
+    // Arrange（境界：狭い画面の 760px の 1 つ上、「AI と使う」を隠す 960px とその 1 つ上、ヘルプを右にそろえる 1000px とその 1 つ上）
     await page.setViewportSize({ width, height: 800 });
     await openApp(page);
     // Act

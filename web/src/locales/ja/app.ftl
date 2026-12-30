@@ -207,6 +207,10 @@ app-level-rule = チェックルール：{ $plugin }／{ $rule }
 app-level-rule-not-loaded = チェックルール：{ $kind }（読み込んでいません）
 app-levels-text = 問題一覧に出す知らせの重さを、種類ごとに選びます。選んだ重さはプロジェクトの設定（modelith.json）に保存し、チームの全員とコマンドラインのチェックに使われます。構文エラーと見つからない型の重さは変えられません。
 app-levels-text-no-project = 知らせの重さは、プロジェクトの設定（modelith.json）に保存します。フォルダを開いて「プロジェクトにする」を選ぶと、変えられるようになります。
+app-ai-folder = フォルダの場所
+app-ai-folder-missing = 先に、モデルのフォルダの場所を入力してください
+app-ai-copied = コマンドをコピーしました。ターミナルに貼り付けて実行してください
+app-ai-copy-failed = コピーできませんでした。コマンドを選択してコピーしてください
 app-levels-changed = 知らせの重さを変更しました
 
 # 失敗の知らせ（ブラウザのエラーを、利用者に見せる文にする）

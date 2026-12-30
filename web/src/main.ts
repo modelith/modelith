@@ -21,9 +21,11 @@ import { initEditor } from "./app/editor";
 import { initWordHelp } from "./app/word-help";
 import { initTextMode } from "./app/text-mode";
 import { initExportDialog, showExportDialog } from "./app/export-dialog";
+import { initAiGuide } from "./app/ai-guide";
 import { initLevelsDialog, showLevelsDialog } from "./app/levels-dialog";
 import { initFiles, openStartSample } from "./app/files";
 import { initGuide, restartGuide } from "./app/guide";
+import { manualUrl } from "./app/manual";
 import { closeMenus, initMenuBar } from "./app/menubar";
 import { initHistory, redo, undo } from "./app/history";
 import { initInspector, renderInspector } from "./app/inspector";
@@ -91,6 +93,8 @@ function initMenus(): void {
   $("#appCopyright").textContent = __APP_COPYRIGHT__;
   // AGPL §13：動いている版のソースを指す
   if (__APP_COMMIT__) $<HTMLAnchorElement>("#sourceLink").href = `https://github.com/modelith/modelith/tree/${__APP_COMMIT__}`;
+  // マニュアルは、動いている版のものを開く（Q-9）
+  $<HTMLAnchorElement>("#manualLink").href = manualUrl(__APP_VERSION__, "guide/what-is-modelith");
   // 不具合の報告の下書きに、版と環境を書き込む（F-TEL-2）。開くだけで、送るのは利用者が GitHub で送ったとき
   $<HTMLAnchorElement>("#bugReportLink").href = bugReportUrl(__APP_VERSION__, __APP_COMMIT__, navigator.userAgent);
   // ライセンスの中身（AGPL-3.0・プラグイン例外・無保証）は、動いている版の GitHub のライセンスの節で読んでもらう
@@ -316,6 +320,7 @@ try {
   initHistory();
   initExportDialog();
   initLevelsDialog();
+  initAiGuide();
   initMenus();
   initToolbar();
   initGuideCard(firstVisit);

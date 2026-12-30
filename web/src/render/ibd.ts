@@ -53,6 +53,37 @@ function counter(): (base: string) => string {
 }
 
 /**
+ * 名前か短い名前が `name` の宣言か。どちらでも同じように要素を指せる（Rust のコアの `Entry::goes_by` と同じ。#461）。
+ *
+ * @param e 宣言か、図の要素
+ * @param name 書いた名前（引用符を外したもの）
+ * @returns 名前か短い名前と同じなら true
+ * @example
+ * // part def <L> LampBody; のとき
+ * goesBy(LampBody, "LampBody") // → true
+ * goesBy(LampBody, "L")        // → true
+ * goesBy(LampBody, "Z")        // → false
+ */
+function goesBy(e: { name: string; short: string }, name: string): boolean {
+  return e.name === name || (!!e.short && e.short === name);
+}
+
+/**
+ * 型の名前から、図の要素の定義を探す。名前が同じ定義を先に選び、無ければ短い名前で探す（Rust のコアの `def_node` と同じ。#461）。
+ *
+ * @param M モデル
+ * @param type 型の名前（引用符を外したもの）
+ * @returns 定義の要素。無ければ undefined
+ * @example
+ * // part def <L> LampBody; のとき
+ * defNode(M, "L")?.key // → "LampBody"
+ * defNode(M, "Z")      // → undefined
+ */
+export function defNode(M: Model, type: string): ModelNode | undefined {
+  return M.nodes.find((n) => n.isDef && n.name === type) ?? M.nodes.find((n) => n.isDef && goesBy(n, type));
+}
+
+/**
  * 部品の中の部品（入れ子の次の段）になりうるもの。部品の本体に書いた部品、続けて型の定義の中の部品（同じ名前は本体を優先）。
  * Rust のコアの `inner_parts` と同じ。
  *
@@ -68,7 +99,7 @@ function counter(): (base: string) => string {
 export function innerParts(M: Model, u: Entry): Entry[] {
   const isPart = (e: Entry): boolean => e.kind === "part" && !!e.name;
   const own = u.children.filter(isPart);
-  const def = M.nodes.find((n) => n.isDef && n.name === u.type)?.entry;
+  const def = defNode(M, u.type)?.entry;
   const inherited = (def?.children ?? []).filter((c) => isPart(c) && !own.some((o) => o.name === c.name));
   return [...own, ...inherited];
 }
@@ -150,7 +181,7 @@ export function refSegs(s: string): string[] {
  * ibdContentOf(M, Engine)  // → { nodes: [], edges: [] }
  */
 export function ibdContentOf(M: Model, ctx: ModelNode): IbdContent {
-  const typeNode = (tn: string): ModelNode | undefined => M.nodes.find((n) => n.isDef && n.name === tn);
+  const typeNode = (tn: string): ModelNode | undefined => defNode(M, tn);
   const usageNode = (u: Entry, key: string, container?: string): ModelNode => {
     const tn = typeNode(u.type);
     return {
@@ -175,18 +206,20 @@ export function ibdContentOf(M: Model, ctx: ModelNode): IbdContent {
   for (const n of outer.values()) addBodyParts(n);
   /** 部品の中の部品のノード（無ければ、部品の型の中から探して作り、その本体の部品も描く）。 */
   const nested = (n: ModelNode, name: string): ModelNode | null => {
-    const key = `${n.key}.${name}`;
+    const c = innerParts(M, n.entry).find((e) => goesBy(e, name));
+    if (!c) return null;
+    const key = `${n.key}.${c.name}`;
     const hit = inner.get(key);
     if (hit) return hit;
-    const c = innerParts(M, n.entry).find((e) => e.name === name);
-    if (!c) return null;
     const made = usageNode(c, key, n.key);
     inner.set(key, made);
     addBodyParts(made);
     return made;
   };
-  const at = (node: ModelNode, port: string | undefined): End =>
-    port && node.ports.some((p) => p.name === port) ? { node, port: "port:" + port } : { node };
+  const at = (node: ModelNode, port: string | undefined): End => {
+    const hit = port ? node.ports.find((p) => goesBy(p.entry, port)) : undefined;
+    return hit ? { node, port: "port:" + hit.name } : { node };
+  };
   /**
    * 連鎖の段を、部品の中の部品へたどれるだけたどる（3 段目から先も。特徴の連鎖 a.b.c.p、8.2.2.6）。
    * たどった部品と、たどった段の数を返す。
@@ -203,12 +236,12 @@ export function ibdContentOf(M: Model, ctx: ModelNode): IbdContent {
   /** 対象そのもののポート（枠の上のポート）。線の端になったものだけを描く。継いだポートは描かない（Rust の boundary_port と同じ、対象の直下の宣言だけ）。 */
   const boundary = new Map<string, ModelNode>();
   const boundaryNode = (name: string): ModelNode | null => {
-    const p = ctx.ports.find((x) => x.name === name && ctx.entry.children.includes(x.entry));
+    const p = ctx.ports.find((x) => goesBy(x.entry, name) && ctx.entry.children.includes(x.entry));
     if (!p) return null;
-    const key = "b:" + name;
+    const key = "b:" + p.name;
     const hit = boundary.get(key);
     if (hit) return hit;
-    const made: ModelNode = { key, name, short: "", kind: "port", isDef: false, fam: "part", entry: p.entry, trans: [], ports: [], boundary: p.dir, phase: null, phaseOwn: false };
+    const made: ModelNode = { key, name: p.name, short: "", kind: "port", isDef: false, fam: "part", entry: p.entry, trans: [], ports: [], boundary: p.dir, phase: null, phaseOwn: false };
     boundary.set(key, made);
     return made;
   };
@@ -216,7 +249,7 @@ export function ibdContentOf(M: Model, ctx: ModelNode): IbdContent {
   const endOf = (path: string, part: Entry | null): End | null => {
     const segs = refSegs(path);
     if (!part) {
-      const top = outer.get(segs[0] ?? "");
+      const top = [...outer.values()].find((n) => goesBy(n.entry, segs[0] ?? ""));
       if (!top) {
         const b = segs.length === 1 ? boundaryNode(segs[0] ?? "") : null;
         return b ? { node: b } : null;

@@ -469,7 +469,7 @@ pub fn build_whole(p: &ParseResult) -> Model {
 pub(crate) struct Builder<'a> {
     pub(crate) entries: &'a [Entry],
     p: &'a ParseResult,
-    /// 名前ごとの宣言（書いた順）。
+    /// 名前ごとの宣言（書いた順）。短い名前で指す宣言は、その名前を持つ宣言の後ろに並べる（#461）。
     pub(crate) by_name: HashMap<&'a str, Vec<usize>>,
     /// ファイルが量と単位のライブラリ（ISQ・SI など）を `import` しているか（`is_lib` に渡す）。
     quantities_imported: bool,
@@ -489,7 +489,7 @@ impl<'a> Builder<'a> {
     ///
     /// # 戻り値
     ///
-    /// 組み立ての状態。名前の無い宣言は `by_name` に入れない。
+    /// 組み立ての状態。名前も短い名前も無い宣言は `by_name` に入れない。
     ///
     /// # 例
     ///
@@ -502,6 +502,12 @@ impl<'a> Builder<'a> {
         for (i, e) in p.entries.iter().enumerate() {
             if !e.name.is_empty() {
                 by_name.entry(e.name.as_str()).or_default().push(i);
+            }
+        }
+        // 短い名前でも指せる（#461）。同じ文字列の名前を持つ宣言を先に選ぶよう、名前をすべて入れてから足す
+        for (i, e) in p.entries.iter().enumerate() {
+            if !e.short.is_empty() && e.short != e.name {
+                by_name.entry(e.short.as_str()).or_default().push(i);
             }
         }
         Self {
@@ -897,7 +903,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// 宣言の直下の中身から、名前 `nm` のものを探す（孫より深くは探さない）。
+    /// 宣言の直下の中身から、名前 `nm` のものを探す（孫より深くは探さない）。無ければ短い名前が `nm` のものを探す（#461）。
     ///
     /// # 引数
     ///
@@ -916,11 +922,10 @@ impl<'a> Builder<'a> {
     /// child_named(H の番号, "t") → None   // 孫は探さない
     /// ```
     fn child_named(&self, i: usize, nm: &str) -> Option<usize> {
-        self.e(i)
-            .children
-            .iter()
-            .copied()
-            .find(|&c| self.e(c).name == nm)
+        let children = &self.e(i).children;
+        let find =
+            |hit: &dyn Fn(&Entry) -> bool| children.iter().copied().find(|&c| hit(self.e(c)));
+        find(&|e| e.name == nm).or_else(|| find(&|e| e.goes_by(nm)))
     }
 
     /// 文の持ち主から外へ向かって名前を探し、無ければ全体から探す（図の要素を優先する）。暫定コアの `findFirst` と同じ。
@@ -952,7 +957,7 @@ impl<'a> Builder<'a> {
             if let Some(c) = self.child_named(i, nm) {
                 return Some(c);
             }
-            if self.e(i).name == nm {
+            if self.e(i).goes_by(nm) {
                 return Some(i);
             }
             if let Some(c) = self.alias_named(Some(i), nm, depth) {
@@ -1353,8 +1358,7 @@ impl<'a> Builder<'a> {
                     if er.is_none() {
                         self.problem(
                             r.start,
-                            Message::new("model.verify-end-missing")
-                                .arg("name", shown_path(req)),
+                            Message::new("model.verify-end-missing").arg("name", shown_path(req)),
                             None,
                         );
                         continue;
@@ -1691,8 +1695,9 @@ impl<'a> Builder<'a> {
     fn port_end(&mut self, ed: usize, nd: usize, seg: Option<&str>, from: bool, pos: usize) {
         let Some(seg) = seg else { return };
         let node = &self.model.nodes[nd];
-        if node.ports.iter().any(|p| p.name == seg) {
-            let port = Some(format!("port:{seg}"));
+        let port = node.ports.iter().find(|p| self.e(p.entry).goes_by(seg));
+        if let Some(port) = port {
+            let port = Some(format!("port:{}", port.name));
             if from {
                 self.model.edges[ed].from_port = port;
             } else {

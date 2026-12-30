@@ -322,12 +322,11 @@ impl Builder<'_> {
             let RelKind::Message { a, b, .. } = &r.kind else {
                 continue;
             };
-            let head = |x: &str| ref_segs(x)[0].to_owned();
-            let (from, to) = (head(a), head(b));
-            if !lifelines.iter().any(|l| l.name == from) || !lifelines.iter().any(|l| l.name == to)
-            {
+            let head = |x: &str| self.lifeline(ref_segs(x)[0], lifelines);
+            let (Some(from), Some(to)) = (head(a), head(b)) else {
                 continue;
-            }
+            };
+            let (from, to) = (from.name.clone(), to.name.clone());
             out.push(Msg {
                 index,
                 rel: ri,
@@ -338,6 +337,29 @@ impl Builder<'_> {
             });
         }
         out
+    }
+
+    /// 名前か短い名前が `nm` のライフライン（#461）。
+    ///
+    /// # 引数
+    ///
+    /// - `nm`：書いた名前（引用符を外したもの）
+    /// - `lifelines`：ライフライン
+    ///
+    /// # 戻り値
+    ///
+    /// 書いた順で最初のライフライン。無ければ None。
+    ///
+    /// # 例
+    ///
+    /// ```text
+    /// // "occurrence def S { part <u> user; }" のとき
+    /// lifeline("user", …) → Some(user)
+    /// lifeline("u", …)    → Some(user)
+    /// lifeline("z", …)    → None
+    /// ```
+    fn lifeline<'l>(&self, nm: &str, lifelines: &'l [Lifeline]) -> Option<&'l Lifeline> {
+        lifelines.iter().find(|l| self.entries[l.entry].goes_by(nm))
     }
 
     /// ライフラインから先の連鎖（`a.ev`・`a.sub.ev`）のイベント。宣言のあるイベントはその宣言の、無ければ連鎖の名前で足す。
@@ -378,9 +400,9 @@ impl Builder<'_> {
         if segs.is_empty() {
             return Ok(None);
         }
-        let (head, rest) = (*head, segs.join("."));
+        let l = self.lifeline(head, lifelines).ok_or(())?;
+        let (head, rest) = (l.name.as_str(), segs.join("."));
         let rest = rest.as_str();
-        let l = lifelines.iter().find(|l| l.name == head).ok_or(())?;
         match self.follow_chain(l.entry, segs) {
             ChainEnd::Found(i) => Ok(Some(match events.by_entry.get(&i) {
                 Some(&e) => e,
@@ -517,7 +539,7 @@ impl Builder<'_> {
         let head = ref_segs(reference)[0];
         match self.event_ref(reference, lifelines, events, pos) {
             Ok(Some(e)) => EndAt::Found(Point::Event(e)),
-            Err(()) if lifelines.iter().any(|l| l.name == head) => EndAt::Missing,
+            Err(()) if self.lifeline(head, lifelines).is_some() => EndAt::Missing,
             _ if self.lookup(head, Some(def)).is_some() => EndAt::Skip,
             _ => EndAt::Missing,
         }

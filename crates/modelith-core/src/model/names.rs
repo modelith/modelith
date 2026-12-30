@@ -127,7 +127,7 @@ impl Builder<'_> {
             if let Some(c) = self.member_named(i, nm, depth) {
                 return Some(c);
             }
-            if self.e(i).name == nm {
+            if self.e(i).goes_by(nm) {
                 return Some(i);
             }
             a = self.e(i).pe;

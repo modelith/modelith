@@ -53,7 +53,7 @@ pub(super) fn inner_parts(d: &Doc<'_>, u: usize) -> Vec<usize> {
     };
     let mut out = parts(u);
     let ty = &d.e(u).ty;
-    if let Some(t) = d.m.nodes.iter().find(|n| n.is_def && n.name == *ty) {
+    if let Some(t) = d.def_node(ty) {
         for c in parts(t.entry) {
             if out.iter().all(|&o| d.e(o).name != d.e(c).name) {
                 out.push(c);
@@ -109,7 +109,7 @@ fn parts(d: &Doc<'_>, c: usize) -> Vec<usize> {
 /// inner_named(d, a の番号, "z") → None
 /// ```
 fn inner_named(d: &Doc<'_>, u: usize, nm: &str) -> Option<usize> {
-    inner_parts(d, u).into_iter().find(|&i| d.e(i).name == nm)
+    inner_parts(d, u).into_iter().find(|&i| d.e(i).goes_by(nm))
 }
 
 /// 部品 `from`（キー `key`）から、連鎖の段 `segs` を、部品の中の部品へたどれるだけたどる（3 段目から先も。特徴の連鎖、8.2.2.6）。
@@ -139,7 +139,7 @@ fn walk(d: &Doc<'_>, from: usize, key: String, segs: &[&str]) -> (String, usize)
         let Some(x) = inner_named(d, cur, seg) else {
             break;
         };
-        key = format!("{key}.{seg}");
+        key = format!("{key}.{}", d.e(x).name);
         cur = x;
         n += 1;
     }
@@ -185,11 +185,11 @@ fn end_key(d: &Doc<'_>, c: usize, scope: Scope, path: &str) -> Option<String> {
     let segs = crate::project::text::ref_segs(path);
     let first = segs.first().copied().unwrap_or("");
     match scope.part {
-        None => match parts(d, c).into_iter().find(|&i| d.e(i).name == first) {
-            Some(u) => Some(walk(d, u, format!("u:{first}"), &segs[1..]).0),
+        None => match parts(d, c).into_iter().find(|&i| d.e(i).goes_by(first)) {
+            Some(u) => Some(walk(d, u, format!("u:{}", d.e(u).name), &segs[1..]).0),
             // 対象そのもののポート（枠の上のポート、8.2.3.13）は `b:名前`
-            None if segs.len() == 1 && boundary_port(d, c, first).is_some() => {
-                Some(format!("b:{first}"))
+            None if segs.len() == 1 => {
+                boundary_port(d, c, first).map(|p| format!("b:{}", d.e(p).name))
             }
             None => None,
         },
@@ -305,12 +305,10 @@ fn scopes(d: &Doc<'_>, c: usize) -> Vec<Scope> {
             part: Some(u),
         });
         let ty = &d.e(u).ty;
-        if let Some(t) =
-            d.m.nodes
-                .iter()
-                .find(|n| n.is_def && n.name == *ty)
-                .map(|n| n.entry)
-                .filter(|&t| t != c && t != u)
+        if let Some(t) = d
+            .def_node(ty)
+            .map(|n| n.entry)
+            .filter(|&t| t != c && t != u)
         {
             out.push(Scope {
                 owner: t,
@@ -561,5 +559,5 @@ fn boundary_port(d: &Doc<'_>, c: usize, name: &str) -> Option<usize> {
         .children
         .iter()
         .copied()
-        .find(|&i| d.e(i).kind == "port" && d.e(i).name == name)
+        .find(|&i| d.e(i).kind == "port" && d.e(i).goes_by(name))
 }

@@ -3012,6 +3012,83 @@ fn every_standard_view_has_a_label_code() {
 }
 
 #[test]
+fn short_names_resolve_like_names_in_types_and_relations() {
+    // Arrange（#461。同値分割：型・特殊化・別名・満たす・検証・依存・割り当て・図に出す要素・修飾名の段。引用符のある短い名前と無い短い名前。
+    // KerML の Element は、名前でも短い名前でも参照できる）
+    let text = "package <Pk> Lamp { requirement <'R-1'> brightness; use case def <U1> turnOn; part def <L> LampBody; part <l1> lamp : L; \
+                part def Desk :> L; alias Body for L; satisfy 'R-1' by l1; verification test1 { objective { verify Pk::'R-1'; } } \
+                dependency from l1 to U1; allocate l1 to U1; view v { expose 'R-1'; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    assert_eq!(m.problems, []);
+    let edges = edge_list(&m);
+    for want in [
+        "defined|lamp|LampBody",
+        "specialize|Desk|LampBody",
+        "satisfy|lamp|brightness",
+        "verify|test1|brightness",
+        "dependency|lamp|turnOn",
+        "allocate|lamp|turnOn",
+    ] {
+        assert!(edges.contains(&want.to_owned()), "{want}: {edges:?}");
+    }
+    assert_eq!(m.views[0].node_keys, ["brightness"]);
+}
+
+#[test]
+fn name_wins_over_the_same_short_name() {
+    // Arrange（境界値：別の要素の短い名前と同じ文字列の名前。先に書いた短い名前より、名前を選ぶ）
+    let text = "package P { part def <A> First; part def A; part x : A; package Q { part def <B> C; part def B; part y : Q::B; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    let edges = edge_list(&m);
+    assert!(edges.contains(&"defined|x|A".to_owned()), "{edges:?}");
+    assert!(edges.contains(&"defined|y|B".to_owned()), "{edges:?}");
+}
+
+#[test]
+fn unknown_short_name_is_still_missing() {
+    // Arrange（異常系：どの名前でも短い名前でもない）
+    let text =
+        "package P { requirement <'R-1'> r; part p : 'R-2'; verification v { verify 'R-2'; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    assert_eq!(
+        errors(&m),
+        [
+            "model.type-missing{name=R-2, who=p}",
+            "model.verify-end-missing{name=R-2}"
+        ]
+    );
+}
+
+#[test]
+fn short_names_resolve_in_behavior_diagrams() {
+    // Arrange（#461。アクションの順序・状態の遷移・メッセージの端を、短い名前で指す）
+    let text = "package P { action def A { action <a1> heat; action <b1> pour; first a1 then b1; } \
+                state def S { state <s1> off; state <s2> on; transition first s1 then s2; } \
+                occurrence def O { part <u> user; part <k> kettle; message m from u to k; } }";
+    // Act
+    let (_, m) = run(text);
+    // Assert
+    assert_eq!(m.problems, []);
+    let ends = |e: &Edge| (e.from.clone(), e.to.clone());
+    assert_eq!(
+        ends(&m.action_flows[0].edges[0]),
+        ("a:heat".to_owned(), "a:pour".to_owned())
+    );
+    assert_eq!(
+        ends(&m.state_machines[0].edges[0]),
+        ("s:off".to_owned(), "s:on".to_owned())
+    );
+    let msg = &m.sequences[0].messages[0];
+    assert_eq!((msg.from.as_str(), msg.to.as_str()), ("l:user", "l:kettle"));
+}
+
+#[test]
 fn verify_and_frame_resolve_quoted_names_with_dots_and_qualifiers() {
     // Arrange（#462。同値分割：「.」を含む引用名・段がどちらも引用名の修飾名・宣言する形・関心事を指す frame）
     let text = "package P { requirement 'R-1.1'; requirement def 'R 2' { requirement 'R 2a'; } concern def 'C.d'; concern 'C-1.1' : 'C.d'; \

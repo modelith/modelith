@@ -77,6 +77,7 @@
         <summary data-l10n="shell-menu-help"></summary>
         <div class="pop">
           <a id="manualLink" href="https://modelith.github.io/" target="_blank" rel="noopener" data-l10n="shell-help-manual"></a>
+          <button id="btnGuide" data-l10n="shell-help-guide"></button>
           <button id="btnAiGuide" data-l10n="shell-help-ai"></button>
           <div class="sep"></div>
           <a id="bugReportLink" href="https://github.com/modelith/modelith/issues/new?template=bug.yml" target="_blank" rel="noopener" data-l10n="shell-help-bug-report"></a>
@@ -127,6 +128,7 @@
         <div class="panehead"><button id="btnNewDiagram" data-l10n-title="shell-new-diagram-short-hint" data-l10n="shell-new-diagram-plus"></button></div>
         <div class="tree" id="diagramList" role="tree" data-l10n-aria-label="shell-saved-diagrams"></div>
       </div>
+      <section class="guide" id="guide" aria-labelledby="guideTitle" hidden></section>
     </aside>
     <div class="split" id="splitTree" role="separator" aria-orientation="vertical" data-l10n-aria-label="shell-resize-tree"></div>
     <section class="pane diagrampane" data-l10n-aria-label="shell-diagram">
@@ -145,10 +147,10 @@
           <g id="vp"><g id="gEdges"></g><g id="gNodes"></g><g id="gOver"></g></g>
         </svg>
         <div class="zoom">
-          <button id="zIn" data-l10n-aria-label="shell-zoom-in">+</button>
-          <button id="zOut" data-l10n-aria-label="shell-zoom-out">−</button>
-          <button id="zFit" data-l10n-aria-label="shell-fit" style="font-size:12px" data-l10n="shell-fit-short"></button>
-          <button id="zMini" data-l10n-aria-label="shell-minimap-show" data-l10n-title="shell-minimap-show-hint" aria-pressed="true" style="font-size:11px" data-l10n="shell-minimap"></button>
+          <button id="zIn" data-l10n-aria-label="shell-zoom-in" data-l10n-title="shell-zoom-in">+</button>
+          <button id="zOut" data-l10n-aria-label="shell-zoom-out" data-l10n-title="shell-zoom-out">−</button>
+          <button id="zFit" data-l10n-aria-label="shell-fit" data-l10n-title="shell-fit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/></svg></button>
+          <button id="zMini" data-l10n-aria-label="shell-minimap-show" data-l10n-title="shell-minimap-show-hint" aria-pressed="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="6" height="5" rx="1"/></svg></button>
         </div>
         <div class="toast" id="toast"></div>
         <div class="band" id="band" hidden></div>
@@ -162,7 +164,7 @@
       <div class="panehead"><span id="docName" class="docname"></span><span id="textInfo" data-l10n="shell-text-pane"></span><button id="btnEditText" class="editbtn" aria-pressed="false" data-l10n-title="shell-edit-text-hint" data-l10n="shell-edit-text"></button></div>
       <div class="editor">
         <pre id="hl" aria-hidden="true" tabindex="-1"></pre>
-        <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-l10n-aria-label="shell-text-pane"></textarea>
+        <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" data-l10n-aria-label="shell-text-pane" data-l10n-placeholder="shell-text-example"></textarea>
       </div>
       <div class="wordline" id="wordLine" aria-live="polite"></div>
       <div class="problems" id="problems"></div>

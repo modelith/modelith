@@ -1,6 +1,6 @@
 // ファイルごとの図のタブ（F-VIEW-17）の単体テスト。
 import { describe, expect, it } from "vitest";
-import { docTabsId, firstTabs, moveDocTabs, movedDocId, nothingInFile, parseDocTabs, rememberDocTabs } from "./doc-tabs";
+import { docTabsId, emptyFile, firstTabs, moveDocTabs, movedDocId, nothingInFile, parseDocTabs, rememberDocTabs } from "./doc-tabs";
 import type { SavedTabs } from "./saved-tabs";
 
 /** id のタブ 1 つの記憶。 */
@@ -107,5 +107,20 @@ describe("nothingInFile（このファイルの要素が無い図の案内）", 
     expect(nothingInFile({ nodes: [], seq: true }, 7)).toBe(false);
     expect(nothingInFile({ nodes: [] }, 0)).toBe(false);
     expect(nothingInFile({ nodes: [{ key: "A" } as never] }, 7)).toBe(false);
+  });
+});
+
+describe("emptyFile（まだ何も書いていないファイルの始め方の案内、F-EDIT-14）", () => {
+  it.each([
+    ["空のファイルの「すべて」の図では案内する", "all", { nodes: [] }, 0, true],
+    ["要素が 1 つでもあれば案内しない（境界値）", "all", { nodes: [] }, 1, false],
+    ["ほかの図では案内しない", "trace", { nodes: [] }, 0, false],
+    ["図が自分の案内を出すときは案内しない", "all", { nodes: [], empty: "図に出せる要素がありません。" }, 0, false],
+    ["ほかのファイルの要素が描かれていれば案内しない", "all", { nodes: [{ key: "A" } as never] }, 0, false],
+  ])("%s", (_name, view, content, fileNodes, want) => {
+    // Act
+    const got = emptyFile(view, content, fileNodes);
+    // Assert
+    expect(got).toBe(want);
   });
 });

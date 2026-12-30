@@ -179,10 +179,10 @@ const curTab = (): Tab | undefined => S.tabs.find((t) => t.id === S.tabId);
  * @example
  * tabLabel({ id: 1, view: "trace", ctx: null, phase: "" })                 // → "トレーサビリティ"
  * tabLabel({ id: 1, view: "trace", ctx: null, phase: "SystemRequirements" }) // → "トレーサビリティ：システム要求"
- * tabLabel({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })              // → "ibd Vehicle"
- * tabLabel({ id: 3, view: "seq", ctx: null, phase: "" })                   // → "sd （未選択）"
- * tabLabel({ id: 5, view: "afv", ctx: "Control", phase: "" })             // → "act Control"
- * tabLabel({ id: 6, view: "stm", ctx: "KettleStates", phase: "" })        // → "stm KettleStates"
+ * tabLabel({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })              // → "内部ブロック図：Vehicle"
+ * tabLabel({ id: 3, view: "seq", ctx: null, phase: "" })                   // → "シーケンス図：（未選択）"
+ * tabLabel({ id: 5, view: "afv", ctx: "Control", phase: "" })             // → "アクティビティ図：Control"
+ * tabLabel({ id: 6, view: "stm", ctx: "KettleStates", phase: "" })        // → "状態遷移図：KettleStates"
  * tabLabel({ id: 4, view: "all", ctx: null, phase: "", mv: "Overview" })    // → "Overview"
  */
 function tabLabel(tab: Tab): string {
@@ -191,10 +191,7 @@ function tabLabel(tab: Tab): string {
   if (!v) return tab.view;
   const nm = tab.ctx ? (S.M.nodes.find((n) => n.key === tab.ctx)?.name ?? tab.ctx) : "";
   const target = nm || t("app-tab-no-target");
-  if (tab.view === "ibd") return `ibd ${target}`;
-  if (tab.view === "seq") return `sd ${target}`;
-  if (tab.view === "afv") return `act ${target}`;
-  if (tab.view === "stm") return `stm ${target}`;
+  if (["ibd", "seq", "afv", "stm"].includes(tab.view)) return t("app-tab-with-target", { label: v.label, target });
   return tab.phase ? t("app-tab-with-phase", { label: v.label, phase: phaseLabel(tab.phase) }) : v.label;
 }
 
@@ -220,7 +217,7 @@ export function activeTabLabel(): string {
  * @returns ツールチップの文。知らないビューのタブなら、タブの名前だけ
  * @example
  * tabHint({ id: 1, view: "all", ctx: null, phase: "" })                  // → "すべて（SysML v2 では GeneralView で描く図）"
- * tabHint({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })             // → "ibd Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）"
+ * tabHint({ id: 2, view: "ibd", ctx: "Vehicle", phase: "" })             // → "内部ブロック図：Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）"
  * tabHint({ id: 3, view: "all", ctx: null, phase: "", mv: "Overview" })  // → "作成した図「Overview」\n一般ビュー（SysML v2 では GeneralView）"（view Overview : GeneralView のとき）
  */
 function tabHint(tab: Tab): string {
@@ -442,6 +439,19 @@ export function openTab(view: string, ctx?: string | null, opts: { keepSel?: boo
 }
 
 /**
+ * 図のタブを、渡したビューの並びに置き換え、先頭のタブを表示する（サンプルを開いたとき。F-FILE-20）。対象のある図は、既定の対象にする。
+ *
+ * @param views ビューの ID（並べる順）。空なら何もしない
+ */
+export function openTabs(views: readonly string[]): void {
+  if (!views.length) return;
+  S.tabs = views.map((view) => ({ id: tabSeq++, view, ctx: defaultCtx(view), phase: "" }));
+  S.tabId = null;
+  const first = S.tabs[0];
+  if (first) activateTab(first.id, { fit: true });
+}
+
+/**
  * タブを閉じる。最後の 1 つは閉じない。表示中のタブを閉じたら、1 つ前（無ければ先頭）のタブに切り替える。
  *
  * @param id 閉じるタブの id
@@ -571,6 +581,14 @@ export function initTabs(): void {
   // 表示中の図にこのファイルの要素が無いときの「すべて」の図を開くボタン（F-VIEW-17）
   $("#empty").addEventListener("click", (ev) => {
     if (closest(ev, "[data-open-all]")) openTab("all");
+    // まだ何も書いていないファイルの、始め方のボタン（F-EDIT-14）。要素は図の中央に置く
+    const kind = closest(ev, "[data-start]")?.dataset["start"];
+    if (kind) {
+      const { width, height } = $("#wrap").getBoundingClientRect();
+      S.tool = { kind };
+      placeTool(width / 2, height / 2);
+    }
+    if (closest(ev, "[data-start-sample]")) $("#btnSample").click();
   });
 
   const bar = $("#tabbar");
@@ -1245,7 +1263,7 @@ function initTree(): void {
 /* ---- サブバー（対象ブロック・フェーズ・トレースの抜け） ---- */
 /**
  * 図の上のサブバーを描き直す。作成した図ではその名前と種類、内部ブロック図・シーケンス図・アクションの流れの図では対象の選択欄、
- * 他のビューでは工程の絞り込み（工程が無ければ「フェーズ管理を始める」）を出し、工程があればトレースの抜けの件数を出す（F-TRACE-1・F-TRACE-2）。
+ * 他のビューでは工程の絞り込み（工程が無ければ「フェーズ管理を始める」。まだ要素が無ければ出さない）を出し、工程があればトレースの抜けの件数を出す（F-TRACE-1・F-TRACE-2）。
  */
 export function renderSub(): void {
   const parts: string[] = [];
@@ -1276,7 +1294,7 @@ export function renderSub(): void {
     parts.push(
       `<label>${esc(t("app-sub-phase"))}<select id="phaseFilter"><option value="">${esc(t("app-sub-phase-all"))}</option>${phases.map((p) => `<option value="${esc(p)}" ${S.phase === p ? "selected" : ""}>${esc(t("app-sub-phase-option", { phase: phaseLabel(p), count: String(S.M.nodes.filter((n) => n.phase === p).length) }))}</option>`).join("")}</select></label>`,
     );
-  } else parts.push(`<button id="btnPhaseInit">${esc(t("app-sub-phase-start"))}</button>`);
+  } else if (S.M.nodes.length) parts.push(`<button id="btnPhaseInit">${esc(t("app-sub-phase-start"))}</button>`);
   if (phases) {
     const gaps = S.M.problems.filter((p) => p.kind === "gap").length;
     parts.push(gaps ? `<button id="btnGaps" class="gapbtn">${esc(t("app-sub-gaps", { count: String(gaps) }))}</button>` : `<span class="okgap">${esc(t("app-sub-no-gaps"))}</span>`);

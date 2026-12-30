@@ -165,6 +165,11 @@ package ModelithRequirements {
         requirement def <'F-EDIT-7'> NewPackageGuideReq {
             doc /* package の無いファイルで図から要素を置こうとしたら、断らずに新しい package を作るよう案内し、名前を決めて作ったうえで要素を置く */
         }
+        requirement def <'F-EDIT-14'> EmptyFileGuideReq {
+            doc /* まだ要素の無いファイルの「すべて」の図には、始め方（部品を置く・要求を置く・サンプルを見る）のボタンを出し、押すと図の中央にその要素を置く（package が無ければ F-EDIT-7）。
+                   空のテキスト欄には、そのまま書けば図に出る短い例を薄く示す。要素が 1 つでもできたら、案内を消す。
+                   まだ要素が無い間は、要素に付けて使う操作（フェーズ管理を始める）を出さない */
+        }
         requirement def <'F-EDIT-9'> WordHelpReq {
             doc /* テキストの語（SysML v2 のキーワード・標準ビューの名前・よく使う標準ライブラリの名前）の意味を、SysML v2 の構文を知らない人にも分かる言葉で示す（ADR-0014）。
                    広い画面では、語にマウスを乗せるとツールチップで示し、カーソルのある語の意味をテキストの下の 1 行に示す。コメントと文字列の中の語は説明しない */
@@ -186,7 +191,7 @@ package ModelithRequirements {
             doc /* トレーサビリティ・ブロック定義図・制御ループ・内部ブロック図・振る舞い・シーケンス図・アクティビティ図・すべて、の 8 つのビューを持つ */
         }
         requirement def <'F-VIEW-2'> ViewTabsReq {
-            doc /* ビューをタブで複数開け、開いているタブと表示位置はブラウザに記憶する。記憶したタブが壊れていても（JSON でない・形の合わない項目がある）起動は止まらず、形の合わない項目だけを捨てて残りを戻す */
+            doc /* ビューをタブで複数開け、開いているタブと表示位置はブラウザに記憶する。記憶したタブが壊れていても（JSON でない・形の合わない項目がある）起動は止まらず、形の合わない項目だけを捨てて残りを戻す。タブが並びきらないときも、図を開く「＋」は見えるようにする。タブの名前は、図の種類の名前（ADR-0014）に、対象のある図では対象の名前を添える（「内部ブロック図：Kettle」） */
         }
         requirement def <'F-VIEW-3'> LayoutReq {
             doc /* 未配置の要素は自動で並べ、手で動かした配置は、モデルごとの配置ファイル（model.sysml の隣の model.layout.json）に保存する（ADR-0005）。
@@ -266,10 +271,10 @@ package ModelithRequirements {
                    要素が無いことと、ほかの図をタブの「＋」から開けることを示し、「すべて」の図を開くボタンを添える */
         }
         requirement def <'F-VIEW-4'> CanvasReq {
-            doc /* 拡大縮小・移動・範囲選択・複数選択と整列・全体図（ミニマップ）・右クリックメニューを使える。
+            doc /* 拡大縮小・移動・範囲選択・複数選択と整列・ミニマップ・右クリックメニューを使える。
                    図を開いたときは、図全体が枠に収まる拡大率で表示する。アクティビティ図・状態遷移図・シーケンス図は文字が読める大きさを保つが、
-                   少し縮めれば（拡大率 0.7 まで）全体が収まる図は収め（端だけが切れた図にしない）、それでも収まらない大きな図だけを拡大率 0.8 で左上から表示する（全体は「全体」で見る）。
-                   インスペクタを開くと全体図はその上に移り、幅 390px の画面でも拡大縮小のボタン（「全体図」まで）に重ならない */
+                   少し縮めれば（拡大率 0.7 まで）全体が収まる図は収め（端だけが切れた図にしない）、それでも収まらない大きな図だけを拡大率 0.8 で左上から表示する（全体は「全体を表示」で見る）。
+                   インスペクタを開くとミニマップはその上に移り、幅 390px の画面でも拡大縮小のボタン（「ミニマップ」まで）に重ならない */
         }
         requirement def <'F-VIEW-5'> TreeReq {
             doc /* モデルの要素をツリーで一覧・絞り込みし、選ぶと図とテキストの対応箇所を示す */
@@ -382,7 +387,7 @@ package ModelithRequirements {
         }
         requirement def <'F-FILE-20'> SampleCollectionReq {
             doc /* 「サンプルを開く」を選ぶと、公式のサンプルの一覧を出す。一覧は入門（要求のトレース・構造と接続・振る舞い）を先に、分野ごとのまとまったモデルを後に並べ、
-                   分野と題、何を学べるかの説明を示す。選んで「開く」を押すと、保存先の無いファイル（F-FILE-11）として開く。やめたら何も開かない。
+                   分野と題、何を学べるかの説明を示す。選んで「開く」を押すと、保存先の無いファイル（F-FILE-11）として、説明に書いた図のタブを並べて開く。やめたら何も開かない。
                    サンプルはどれもエラー無しで読める。起動したときに開くサンプル（F-FILE-13・F-FILE-14）は、今までどおり 1 つ（電気ケトル）。
                    サンプルはリポジトリの中に置き、リポジトリのライセンスで配る（利用者のモデルの共有の場は、ここでは扱わない） */
         }
@@ -560,6 +565,14 @@ package ModelithRequirements {
                    要望は、別の項目「要望を送る（GitHub）」から、要望の下書きを開く */
         }
 
+        // ---- 初めて使う人への案内 ------------------------------------
+        requirement def <'F-GUIDE-1'> FirstGuideReq {
+            doc /* このブラウザで初めて使うときに、Modelith で何ができるかと、サンプルで試す 3 つの操作（図の要素を選ぶ・名前を変える・トレースの抜けを見る）を、
+                   画面の操作を止めないカードで示す。広い画面ではサイドバーの下、狭い画面では図の上に出し、狭い画面では次に試す操作だけを示す。
+                   操作を済ませるたびに印を付け、すべて済ませたら、新しいファイルとほかのサンプルへ案内する。途中でページを開き直したら続きから出し、閉じたらもう自動では出さない。
+                   前から使っている人には自動で出さない。空のファイルを開いている間は、F-EDIT-14 の始め方に任せて隠す。「ヘルプ」の「操作の案内」から、サンプルを開いて最初からやり直せる */
+        }
+
         // ---- 言語（ADR-0027。0.3.0 で土台、0.4.0 で英語） -------------------
         requirement def <'F-L10N-1'> LanguageChoiceReq {
             doc /* 予定：0.4.0。画面の言語を、ブラウザの言語の設定から自動で選ぶ（辞書のある言語が無ければ英語）。「設定」で「自動」か言語を 1 つ選び直せ、選んだ言語はこのブラウザに残る。
@@ -613,7 +626,8 @@ package ModelithRequirements {
                    名前や説明などの入力欄の中の元に戻す・すべて選ぶは、その欄の中の操作にする（欄の中に戻すものが無くても、ほかの欄の入力を戻さない）。
                    エクスプローラーのファイル・フォルダ・開いている文書の行と、その「閉じる」にも Tab で入り、Enter・Space で押せる。
                    ダイアログを閉じたら、開く前の要素（メニューから開いたときはそのメニュー）に入力を戻す。ダイアログとファイル・ヘルプのメニューは Esc で閉じる。
-                   図のタブとモデルツリーには Tab で入れる（入る先は選んでいるタブ・行。行を選んでいなければ先頭の行）。図のタブは左右の矢印キーと Home・End で切り替え、ツリーは上下の矢印キーで行を移る */
+                   図のタブとモデルツリーには Tab で入れる（入る先は選んでいるタブ・行。行を選んでいなければ先頭の行）。図のタブは左右の矢印キーと Home・End で切り替え、ツリーは上下の矢印キーで行を移る。
+                   日本語などの変換を確定する Enter では、入力欄の中身を決めない。ダイアログを Enter で決めても、開く前のボタンをもう一度押したことにしない */
         }
         requirement def <'Q-9'> MenuBarReq {
             doc /* 画面の上の左に、ほかのアプリと同じ並びのメニュー（ファイル・編集・表示・図・プラグイン・ヘルプ）と、元に戻す・やり直すのボタンを置く。同期の状態と開発段階の札は右に置く。
@@ -686,6 +700,7 @@ package ModelithRequirements {
         #derivation dependency from ShareRolesReq to CollaborateNeed;
         #derivation dependency from UsageDataReq to FeedbackNeed;
         #derivation dependency from BugReportReq to FeedbackNeed;
+        #derivation dependency from FirstGuideReq to AnywhereNeed;
         #derivation dependency from LanguageChoiceReq to LanguageNeed;
         #derivation dependency from LocalizedProblemsReq to LanguageNeed;
         #derivation dependency from DictionaryReq to LanguageNeed;
@@ -693,6 +708,7 @@ package ModelithRequirements {
         #derivation dependency from DiagramToTextReq to EditBothWaysNeed;
         #derivation dependency from NewPackageGuideReq to EditBothWaysNeed;
         #derivation dependency from NoSilentDropReq to EditBothWaysNeed;
+        #derivation dependency from EmptyFileGuideReq to EditBothWaysNeed;
         #derivation dependency from WordHelpReq to EditBothWaysNeed;
         #derivation dependency from PhoneTextReq to AnywhereNeed;
         #derivation dependency from RenameReq to EditBothWaysNeed;
@@ -989,6 +1005,8 @@ package ModelithRequirements {
         satisfy ShareRolesReq by Server;
         satisfy UsageDataReq by UsageReporter;
         satisfy BugReportReq by AppShell;
+        satisfy FirstGuideReq by AppShell;
+        satisfy EmptyFileGuideReq by DiagramUI;
         satisfy LanguageChoiceReq by AppShell;
         satisfy LocalizedProblemsReq by Messages;
         satisfy DictionaryReq by Messages;
@@ -1187,13 +1205,13 @@ package ModelithRequirements {
             }
         }
         verification def FitScaleTest {
-            doc /* web/src/app/fit-scale.test.ts：図を開いたとき・「全体」を押したときの拡大率（上限 1.1 と下限・読める大きさで開く図を収める／収めないの境目 0.7・大きな図は 0.8。#297） */
+            doc /* web/src/app/fit-scale.test.ts：図を開いたとき・「全体を表示」を押したときの拡大率（上限 1.1 と下限・読める大きさで開く図を収める／収めないの境目 0.7・大きな図は 0.8。#297） */
             objective {
                 verify CanvasReq;
             }
         }
         verification def MinimapPlaceTest {
-            doc /* web/src/app/minimap-place.test.ts：インスペクタを開いたときの全体図の位置（インスペクタの上に持ち上げ、拡大縮小のボタンの列にかかるなら列の左に寄せる。その境目） */
+            doc /* web/src/app/minimap-place.test.ts：インスペクタを開いたときのミニマップの位置（インスペクタの上に持ち上げ、拡大縮小のボタンの列にかかるなら列の左に寄せる。その境目） */
             objective {
                 verify CanvasReq;
                 verify NarrowScreenReq;
@@ -1389,7 +1407,7 @@ package ModelithRequirements {
             }
         }
         verification def ShellE2E {
-            doc /* web/e2e/shell.spec.ts：外部に通信しない・Content-Security-Policy が外部への通信とインラインのスクリプトを止める・ソースへのリンク・開発段階の表示・著作権とライセンスと商標の表示・狭い画面（インスペクタを開いたときの全体図と拡大縮小のボタンの重なりを、明るい／暗い配色で）・ファイルのメニューの「エクスポート…」（既定の名前・入力した名前の SVG のダウンロード・draw.io を選ぶと拡張子が替わり mxfile のファイルになる・「やめる」では何もダウンロードしない）。e2e はすべてビルドした静的ファイルをそのまま配信して動かす */
+            doc /* web/e2e/shell.spec.ts：外部に通信しない・Content-Security-Policy が外部への通信とインラインのスクリプトを止める・ソースへのリンク・開発段階の表示・著作権とライセンスと商標の表示・狭い画面（インスペクタを開いたときのミニマップと拡大縮小のボタンの重なりを、明るい／暗い配色で）・ファイルのメニューの「エクスポート…」（既定の名前・入力した名前の SVG のダウンロード・draw.io を選ぶと拡張子が替わり mxfile のファイルになる・「やめる」では何もダウンロードしない）。e2e はすべてビルドした静的ファイルをそのまま配信して動かす */
             objective {
                 verify PrivacyReq;
                 verify ContentPolicyReq;
@@ -1405,8 +1423,10 @@ package ModelithRequirements {
             }
         }
         verification def VisualUITest {
-            doc /* web/e2e/visual.spec.ts：8 つのビュー・アクティビティ図（ActionFlowView）・状態遷移図（StateTransitionView。幅 390px を含む）・シーケンス図（SequenceView のイベントと順序。幅 390px を含む）・幅 390px・メニュー（ファイル・表示（線の形を含む）・ヘルプのメニュー、幅 390px の ☰ のメニューとその表示のメニュー、＋メニューのテキストの view と、幅 390px の＋メニューの SysML v2 の名前の行を含む）・インスペクタ・右クリックメニュー・エクスプローラー・開いているファイルが無いときの画面・「前回の続きを開く」（幅 390px を含む）・競合ダイアログ・問題一覧・トレースの絞り込みと抜け（図の要素の △ の印と、抜けの案内を出した図。幅 390px を含む）・画面の言葉（package を作る案内・作成した図のメニュー）・マウスやキーボードで選んだ部品の見た目・テキストの語のツールチップ・幅 390px の読み取り専用のテキストでダブルタップした語の説明を、明るい／暗い配色で基準画像と比べる */
+            doc /* web/e2e/visual.spec.ts：8 つのビュー・アクティビティ図（ActionFlowView）・状態遷移図（StateTransitionView。幅 390px を含む）・シーケンス図（SequenceView のイベントと順序。幅 390px を含む）・幅 390px・メニュー（ファイル・表示（線の形を含む）・ヘルプのメニュー、幅 390px の ☰ のメニューとその表示のメニュー、＋メニューのテキストの view と、幅 390px の＋メニューの SysML v2 の名前の行を含む）・インスペクタ・右クリックメニュー・エクスプローラー・開いているファイルが無いときの画面・操作の案内・空のファイルの始め方・「前回の続きを開く」（幅 390px を含む）・競合ダイアログ・問題一覧・トレースの絞り込みと抜け（図の要素の △ の印と、抜けの案内を出した図。幅 390px を含む）・画面の言葉（package を作る案内・作成した図のメニュー）・マウスやキーボードで選んだ部品の見た目・テキストの語のツールチップ・幅 390px の読み取り専用のテキストでダブルタップした語の説明を、明るい／暗い配色で基準画像と比べる */
             objective {
+                verify FirstGuideReq;
+                verify EmptyFileGuideReq;
                 verify PlainWordsReq;
                 verify MenuBarReq;
                 verify StandardViewReq;
@@ -1458,7 +1478,7 @@ package ModelithRequirements {
         verification def MenuBarE2E {
             doc /* web/e2e/menubar.spec.ts：左にロゴ・メニュー（ファイル・編集・表示・図・プラグイン・ヘルプの順）・元に戻す・やり直す、右に同期の状態と開発段階の札が並ぶ。
                    1 つ開くとほかは閉じ、開いている間はマウスを乗せた見出しへ切り替わる（開いていなければ開かない）。左右の矢印キーで隣のメニューへ（両端で回る）、上下の矢印キーで項目へ（押せない項目を飛ばす）移り、Esc で閉じて見出しへ入力が戻る。
-                   編集のメニューの元に戻す・やり直す・すべて選択、表示のメニューのパネル・拡大・全体図と「線の形」（直角・曲線を選ぶと図のツールバーのボタンとそろい、ツールバーで切り替えると ✓ が移り、読み込み直しても残り、上下の矢印キーで移れ、幅 390px でも選べる）。図のメニューに線の描き方の項目は無い。開いているファイルが無いときは図の操作の項目と、ファイルのメニューの「エクスポート…」を押せない。
+                   編集のメニューの元に戻す・やり直す・すべて選択、表示のメニューのパネル・拡大・ミニマップと「線の形」（直角・曲線を選ぶと図のツールバーのボタンとそろい、ツールバーで切り替えると ✓ が移り、読み込み直しても残り、上下の矢印キーで移れ、幅 390px でも選べる）。図のメニューに線の描き方の項目は無い。開いているファイルが無いときは図の操作の項目と、ファイルのメニューの「エクスポート…」を押せない。
                    幅 761・800・1000・1001px で見出しがはみ出さず、ヘルプが画面に収まる。幅 390px では ☰ にまとまり、縦に並んだメニューが横にはみ出さず、Esc で閉じて ☰ へ入力が戻り、☰ から開いたダイアログを閉じると ☰ へ戻る（Chromium で操作） */
             objective {
                 verify MenuBarReq;
@@ -1663,9 +1683,24 @@ package ModelithRequirements {
                 verify UsageDataReq;
             }
         }
+        verification def EmptyFileGuideTest {
+            doc /* web/src/app/doc-tabs.test.ts：案内を出す条件（空のファイル・要素が 1 つ・ほかの図・図が自分の案内を出すとき）。web/src/app/empty-example.test.ts：テキスト欄の例が、エラー無しで読めて図に出ること。
+                   web/e2e/empty-file.spec.ts：新しいファイルで案内と例が出ること、ボタンで要素を置けて案内が消えること、サンプルの一覧を開けること、テキストに書いても案内が消えること */
+            objective {
+                verify EmptyFileGuideReq;
+            }
+        }
+        verification def FirstGuideTest {
+            doc /* web/src/app/guide-steps.test.ts：案内を出すか（初めて・前から使っている・閉じた・途中・壊れた記憶）と、手順の進み方。
+                   web/e2e/guide.spec.ts：初めて開いたときに案内が出て、3 つの操作で進み、最後に新しいファイルへ進めること、開き直すと続きから出ること、閉じると出ないこと、前から使っている人に出ないこと、
+                   「ヘルプ」からやり直せること、幅 390px では図の上に次の操作だけが出ること */
+            objective {
+                verify FirstGuideReq;
+            }
+        }
         verification def SampleCollectionTest {
-            doc /* web/src/app/sample-catalog.test.ts：一覧の並びと名前・説明、ファイル名が重ならないこと、どのサンプルもエラー無しで読めて図に出す要素があること、起動したときのサンプルが一覧の電気ケトルと同じこと。
-                   web/e2e/samples.spec.ts：「サンプルを開く」で一覧が出て、選んだサンプルが保存先の無いファイルとして開き図が出ること、何も選び直さなければ最初のサンプルが開くこと、やめたら何も開かないこと */
+            doc /* web/src/app/sample-catalog.test.ts：一覧の並びと名前・説明、ファイル名が重ならないこと、どのサンプルもエラー無しで読めて図に出す要素があること、並べる図のどれにも描くものがあること、起動したときのサンプルが一覧の電気ケトルと同じこと。
+                   web/e2e/samples.spec.ts：「サンプルを開く」で一覧が出て、選んだサンプルが保存先の無いファイルとして開き、説明に書いた図のタブが並んで出ること、何も選び直さなければ最初のサンプルが開くこと、やめたら何も開かないこと */
             objective {
                 verify SampleCollectionReq;
             }

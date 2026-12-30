@@ -3,7 +3,7 @@
 
 import { FILE_STRIDE, lineStart, type ModelNode } from "../core";
 import { $, esc } from "./dom";
-import { NOTHING_IN_FILE, nothingInFile } from "./doc-tabs";
+import { emptyFile, NOTHING_IN_FILE, nothingInFile } from "./doc-tabs";
 import { boxesOf, computeRoutes, pinPoint, pinsOf, type Box, type NodeBox } from "../render/geometry";
 import { grabOf, type Grab } from "./edge-shape";
 import { relOptions } from "./relations";
@@ -15,6 +15,11 @@ import { CV, SEQ, seqGeom, seqMarkup, svgMarkup } from "../render/svg";
 import { CC, curLayout, curView, edgeById, nodeByKey, viewContent, visibleNodes } from "./views";
 import { t } from "../l10n";
 
+/** まだ何も書いていないファイルの、始め方の案内の HTML（F-EDIT-14）。ボタンの操作は panels.ts がつなぐ。 */
+const START_HTML =
+  `<b>${esc(t("app-empty-title"))}</b><span>${esc(t("app-empty-text"))}</span>` +
+  `<div class="acts"><button type="button" class="primary" data-start="part def">${esc(t("app-empty-part"))}</button><button type="button" class="primary" data-start="requirement def">${esc(t("app-empty-requirement"))}</button><button type="button" data-start-sample>${esc(t("app-empty-sample"))}</button></div>`;
+
 /**
  * 表示中のビューの図を描き直す。空のときの案内を出し分け、シーケンス図ならライフラインとメッセージを、
  * それ以外なら線と要素を SVG に書く（接続モード中は、つなげる相手の候補を示す。トレースの抜けの案内から始めた接続では、抜けを解消できる相手だけにする）。
@@ -25,9 +30,12 @@ export function render(): void {
   const content = viewContent(S.M, curView());
   const empty = $("#empty");
   // 図にこのファイルの要素が無くても、別の図に切り替えずに案内する（F-VIEW-17）
-  const nothing = nothingInFile(content, S.M.nodes.filter((n) => !n.file).length);
-  empty.hidden = !content.empty && !nothing;
-  if (nothing) empty.innerHTML = `<span>${esc(NOTHING_IN_FILE)}</span>${S.view === "all" ? "" : `<br><button type="button" data-open-all>${esc(t("app-nothing-open-all"))}</button>`}`;
+  const fileNodes = S.M.nodes.filter((n) => !n.file).length;
+  const nothing = nothingInFile(content, fileNodes);
+  const start = emptyFile(S.view, content, fileNodes);
+  empty.hidden = !content.empty && !nothing && !start;
+  if (start) empty.innerHTML = START_HTML;
+  else if (nothing) empty.innerHTML = `<span>${esc(NOTHING_IN_FILE)}</span>${S.view === "all" ? "" : `<br><button type="button" data-open-all>${esc(t("app-nothing-open-all"))}</button>`}`;
   else empty.textContent = content.empty ?? "";
   if (content.seq) {
     const sm = seqMarkup(CV, content, { interactive: true, sel: S.sel, selSet: S.selSet, selEdge: S.selEdge });
@@ -337,8 +345,8 @@ function miniGeom(): MiniGeom | null {
 }
 
 /**
- * 全体図（ミニマップ）を、インスペクタの上に持ち上げ、狭い画面で拡大縮小のボタンにかかるならボタンの左に寄せる（全体図の style を書き換える。F-VIEW-4・Q-2）。
- * インスペクタを描き直したときと、全体図を出したときに呼ぶ。
+ * ミニマップを、インスペクタの上に持ち上げ、狭い画面で拡大縮小のボタンにかかるならボタンの左に寄せる（ミニマップの style を書き換える。F-VIEW-4・Q-2）。
+ * インスペクタを描き直したときと、ミニマップを出したときに呼ぶ。
  */
 export function placeMinimap(): void {
   const mini = $("#mini"), insp = $("#insp"), wrap = $("#wrap"), zoom = $("#wrap .zoom");
@@ -354,7 +362,7 @@ export function placeMinimap(): void {
 }
 
 /**
- * ミニマップ（全体図）を描き直す。非表示に設定されていれば隠して S.mini を空にし、
+ * ミニマップを描き直す。非表示に設定されていれば隠して S.mini を空にし、
  * 描くものが無ければ中身と表示範囲の枠を消す。描いたら縮尺を S.mini に記録し、表示範囲の枠を更新する（F-VIEW-4）。
  */
 export function renderMinimap(): void {

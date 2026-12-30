@@ -184,9 +184,9 @@ describe("tabTitle（タブのツールチップ）", () => {
     // Arrange
     const hint = "内部ブロック図（SysML v2 では InterconnectionView）";
     // Act
-    const title = tabTitle("ibd Vehicle", "内部ブロック図", hint);
+    const title = tabTitle("内部ブロック図：Vehicle", "内部ブロック図", hint);
     // Assert
-    expect(title).toBe("ibd Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）");
+    expect(title).toBe("内部ブロック図：Vehicle\n内部ブロック図（SysML v2 では InterconnectionView）");
   });
 
   it("名前が図の種類の名前の頭の一部でしかなければ、同じとみなさない（境界値）", () => {

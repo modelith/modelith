@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FieldHistory, globalShortcut, nextMenuIndex, nextMenuItem, nextTabIndex, rovingStop, spaceKeyPans, wrapFocus } from "./keyboard";
+import { composing, FieldHistory, globalShortcut, nextMenuIndex, nextMenuItem, nextTabIndex, rovingStop, spaceKeyPans, wrapFocus } from "./keyboard";
 
 describe("wrapFocus（Q-8：ダイアログの中で Tab を回す）", () => {
   it("最後の要素で Tab を押すと、先頭へ回す（境界：末尾）", () => {
@@ -343,5 +343,18 @@ describe("FieldHistory（入力欄の中の元に戻す。Q-8。#266）", () => 
     expect(h.redo()).toBeNull();
     expect(h.undo()).toBe("a");
     expect(h.undo()).toBeNull();
+  });
+});
+
+describe("composing（日本語の変換中のキーか、Q-8）", () => {
+  it.each([
+    ["変換を確定する Enter", { isComposing: true, keyCode: 13 }, true],
+    ["Safari の変換を確定する Enter", { isComposing: false, keyCode: 229 }, true],
+    ["変換していないときの Enter", { isComposing: false, keyCode: 13 }, false],
+  ])("%s", (_name, ev, want) => {
+    // Act
+    const got = composing(ev);
+    // Assert
+    expect(got).toBe(want);
   });
 });

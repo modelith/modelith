@@ -56,6 +56,25 @@ test("F-VIEW-16: 線を選ぶとつまみを出し、区間の中ほどを動か
   await expect(page.locator(`${EDGE} path.line`)).toHaveAttribute("d", before ?? "");
 });
 
+test("F-VIEW-16: 線を選んで動かしても、線の太さ・色・端の記号は変えず、後ろの帯で選んだことを示す", async ({ page }) => {
+  // Arrange（ほかの要素を選んで線の選択を外したときの見た目を、完成時の見た目とする）
+  await selectEdge(page);
+  const look = () => page.locator(`${EDGE} path.line`).evaluate((el) => {
+    const s = getComputedStyle(el);
+    return [s.stroke, s.strokeWidth, s.markerStart, s.markerEnd];
+  });
+  await page.locator('#gNodes .node[data-key="Car"]').click();
+  await expect(page.locator(`${EDGE} path.halo`)).toHaveCount(0);
+  const finished = await look();
+  // Act
+  await page.locator(`${EDGE} path.hit`).click({ force: true });
+  await dragBy(page, '.eh.mid[data-mid="0"]', 160, 0);
+  // Assert（帯は、動かした後の線と同じ形）
+  expect(await look()).toEqual(finished);
+  const d = await page.locator(`${EDGE} path.line`).getAttribute("d");
+  await expect(page.locator(`${EDGE} path.halo`)).toHaveAttribute("d", d ?? "");
+});
+
 test("F-VIEW-16: 曲がり角をダブルクリックすると消え、要素を動かしても曲がり角は動かない", async ({ page }) => {
   // Arrange
   await selectEdge(page);

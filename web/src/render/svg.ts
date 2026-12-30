@@ -111,6 +111,21 @@ export function edgeStroke(kind: string): string {
   return `${dash} marker-end="url(#${END_MARKER[kind] ?? "mOpen"})"`;
 }
 
+/**
+ * 選んだ線を示す、線の後ろの淡い帯を SVG の文字列にする（F-VIEW-16）。線そのものの太さ・色・端の記号は変えない
+ * （完成時の見た目を確かめながら動かせるように。線を太くすると、端のひし形や矢印も一緒に大きくなる）。
+ *
+ * @param d 線の形（path の d）
+ * @param isSel その線を選んでいるか
+ * @returns 帯の path 要素。選んでいなければ空の文字列
+ * @example
+ * edgeHalo("M0,0 L10,0", true)  // → '<path class="halo" d="M0,0 L10,0"/>'
+ * edgeHalo("M0,0 L10,0", false) // → ""
+ */
+export function edgeHalo(d: string, isSel: boolean): string {
+  return isSel ? `<path class="halo" d="${d}"/>` : "";
+}
+
 const EDGE_COLOR: Record<string, string> = {
   satisfy: "k-part", verify: "k-ver", frame: "k-concern", flow: "k-con", derive: "k-req", bind: "k-con", connect: "k-con", successionFlow: "k-con",
 };
@@ -223,9 +238,9 @@ export function svgMarkup(C: ColorFn, content: ViewContent, L: ViewLayout, opts:
     const path = rt.d, lx = rt.lab.x, ly = rt.lab.y, la = rt.lab.a;
     const ck = EDGE_COLOR[e.kind];
     const col = ck ? C(ck) : C("ink2");
-    const sel = opts.selEdge === e.id ? " sel" : "";
+    const sel = opts.selEdge === e.id;
     es +=
-      `<g class="edge${sel}" data-edge="${esc(e.id)}"><path class="line" d="${path}" fill="none" stroke="${col}" stroke-width="${e.kind === "flow" || e.kind === "connect" ? 1.8 : 1.3}"${edgeStroke(e.kind)}/>` +
+      `<g class="edge${sel ? " sel" : ""}" data-edge="${esc(e.id)}">${edgeHalo(path, sel)}<path class="line" d="${path}" fill="none" stroke="${col}" stroke-width="${e.kind === "flow" || e.kind === "connect" ? 1.8 : 1.3}"${edgeStroke(e.kind)}/>` +
       (opts.interactive ? `<path class="hit" d="${path}"/>` : "") +
       (e.label ? `<text x="${lx}" y="${ly}" text-anchor="${la}" font-size="10.5" fill="${col}" stroke="${C("paper")}" stroke-width="4" paint-order="stroke" font-family="${F}">${esc(shownEdgeLabel(e))}</text>` : "") +
       (e.endLabel ? endLabelMarkup(C, endLabelPos(rt.to), e.endLabel, col, F) : "") +
@@ -762,7 +777,7 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
     const row = e.row ?? k;
     const y = seqRowY(row);
     const sel = opts.selEdge === e.id;
-    const col = sel ? C("sel") : C("ink");
+    const col = C("ink");
     const lab = `${(e.idx ?? k) + 1}. ${e.label || t("render-unnamed")}${e.type ? " : " + e.type : ""}`;
     let d: string, lx: number;
     if (a === b) {
@@ -777,7 +792,7 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
       lx = (X(a) + X(b)) / 2;
     }
     s +=
-      `<g class="edge${sel ? " sel" : ""}" data-edge="${esc(e.id)}"><path class="line" d="${d}" fill="none" stroke="${col}" stroke-width="${sel ? 2.4 : 1.4}" marker-end="url(#mMsg)"/>` +
+      `<g class="edge${sel ? " sel" : ""}" data-edge="${esc(e.id)}">${edgeHalo(d, sel)}<path class="line" d="${d}" fill="none" stroke="${col}" stroke-width="1.4" marker-end="url(#mMsg)"/>` +
       (opts.interactive ? `<path class="hit" d="${d}"/>` : "") +
       `<text x="${lx}" y="${y - 7}" text-anchor="${a === b ? "start" : "middle"}" font-size="11" fill="${col}" stroke="${C("paper")}" stroke-width="4" paint-order="stroke" font-family="${MONO}">${esc(lab)}</text></g>`;
   });
@@ -786,7 +801,7 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
     const p = at.get(e.from), q = at.get(e.to);
     if (!p || !q) continue;
     const sel = opts.selEdge === e.id;
-    const col = sel ? C("sel") : C("ink2");
+    const col = C("ink2");
     const [x1, y1, x2, y2] = [X(p.i), seqRowY(p.row), X(q.i), seqRowY(q.row)];
     // 丸の縁から縁まで。同じ段の 2 つのイベントの間は、メッセージと重ならないよう下にふくらませる
     const len = Math.hypot(x2 - x1, y2 - y1) || 1;
@@ -796,7 +811,7 @@ export function seqMarkup(C: ColorFn, c: ViewContent, opts: Omit<MarkupOpts, "vi
     // 名前は、メッセージの名前（線の中ほど）と重ならないよう、元の端の近く（3 割の位置）に書く
     const [mx, my] = p.row === q.row ? [(sx + ex) / 2, sy + 30] : [sx + (ex - sx) * 0.3, sy + (ey - sy) * 0.3 - 6];
     s +=
-      `<g class="edge${sel ? " sel" : ""}" data-edge="${esc(e.id)}"><path class="line" d="${d}" fill="none" stroke="${col}" stroke-width="${sel ? 2.4 : 1.3}" stroke-dasharray="6 4" marker-end="url(#mOpen)"/>` +
+      `<g class="edge${sel ? " sel" : ""}" data-edge="${esc(e.id)}">${edgeHalo(d, sel)}<path class="line" d="${d}" fill="none" stroke="${col}" stroke-width="1.3" stroke-dasharray="6 4" marker-end="url(#mOpen)"/>` +
       (opts.interactive ? `<path class="hit" d="${d}"/>` : "") +
       (e.label ? `<text x="${mx}" y="${my}" text-anchor="middle" font-size="11" fill="${col}" stroke="${C("paper")}" stroke-width="4" paint-order="stroke" font-family="${MONO}">${esc(e.label)}</text>` : "") +
       `</g>`;

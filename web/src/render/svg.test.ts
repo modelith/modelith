@@ -4,7 +4,7 @@ import { build, parse } from "../core/rust";
 import { emptyView } from "./layout";
 import { withNotes } from "./notes";
 import type { Box } from "./geometry";
-import { CV, DEFS, edgeStroke, fileBadge, kindIcon, portLabelY, svgMarkup } from "./svg";
+import { CV, DEFS, edgeHalo, edgeStroke, fileBadge, kindIcon, portLabelY, svgMarkup } from "./svg";
 
 describe("edgeStroke（8.2.3 の線の記法）", () => {
   it.each([
@@ -67,6 +67,33 @@ describe("edgeStroke（8.2.3 の線の記法）", () => {
     const attrs = edgeStroke("bogus");
     // Assert
     expect(attrs).toBe(' marker-end="url(#mOpen)"');
+  });
+});
+
+describe("選んだ線の見せ方（F-VIEW-16）", () => {
+  it.each([
+    [true, '<path class="halo" d="M0,0 L10,0"/>'],
+    [false, ""],
+  ])("帯は、選んだ線にだけ敷く（選択 %s）", (isSel, expected) => {
+    // Act
+    const halo = edgeHalo("M0,0 L10,0", isSel);
+    // Assert
+    expect(halo).toBe(expected);
+  });
+
+  it("選んだ線は、線そのものを選んでいないときと同じに描き、帯を線の後ろに足すだけにする", () => {
+    // Arrange
+    const M = build(parse("package P { part def A { part b : B; } part def B; }"));
+    const view = { ...emptyView(), pos: { A: [0, 0], B: [0, 300] } as Record<string, [number, number]> };
+    const edge = M.edges.find((e) => e.kind === "comp");
+    const content = { nodes: M.nodes.filter((n) => n.key === "A" || n.key === "B"), edges: edge ? [edge] : [] };
+    // Act
+    const plain = svgMarkup(CV, content, view, { view: "structure" }).es;
+    const selected = svgMarkup(CV, content, view, { view: "structure", selEdge: edge?.id ?? null }).es;
+    // Assert
+    expect(plain).toContain('marker-start="url(#mDiamond)"');
+    expect(selected).toMatch(/<g class="edge sel"[^>]*><path class="halo" [^>]*\/><path class="line"/);
+    expect(selected.replace(/<path class="halo"[^>]*\/>/, "").replace('class="edge sel"', 'class="edge"')).toBe(plain);
   });
 });
 
